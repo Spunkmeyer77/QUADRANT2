@@ -1,14 +1,15 @@
-// Draws the panel script without Max, as an SVG: node tools/preview.js <mode> [big] > out.svg
+// Draws the panel script without Max, as an SVG: node tools/preview.js <mode> [big [width height]] > out.svg
 // Modes: play, roms, about. The display's letters here are drawn for the preview only.
 const fs = require('fs'), path = require('path');
 const mode = process.argv[2] || 'play', big = process.argv[3] === 'big';
-const W = big ? 1400 : 700, H = big ? 338 : 169;
-let out = [], d = '', col = '#000', op = 1, lw = 1, font = 10, bold = true, pos = [0, 0], scale = 1;
+const W = big ? Number(process.argv[4] || 1400) : 700, H = big ? Number(process.argv[5] || 338) : 169;
+let out = [], d = '', col = '#000', op = 1, lw = 1, font = 10, bold = true, pos = [0, 0], off = [0, 0];
 const f = (v) => (Math.round(v * 100) / 100).toString();
 const ell = (x, y, w, h) => `M${f(x)} ${f(y + h / 2)}a${f(w / 2)} ${f(h / 2)} 0 1 0 ${f(w)} 0a${f(w / 2)} ${f(h / 2)} 0 1 0 ${f(-w)} 0z`;
 global.mgraphics = {
 	init() {}, redraw() {}, save() { out.push('<g>'); }, restore() { out.push('</g>'); },
-	scale(a, b) { out.push(`</g><g transform="scale(${a} ${b})">`); },
+	translate(a, b) { out.push(`</g><g transform="translate(${a} ${b})">`); off = [a, b]; },
+	scale(a, b) { out.push(`</g><g transform="translate(${off}) scale(${a} ${b})">`); },
 	set_source_rgba(r, g, b, a) { col = `rgb(${[r, g, b].map((v) => Math.round(v * 255))})`; op = a; },
 	rectangle(x, y, w, h) { d += `M${f(x)} ${f(y)}h${f(w)}v${f(h)}h${f(-w)}z`; },
 	rectangle_rounded(x, y, w, h, rw) { const r = rw / 2; d += `M${f(x + r)} ${f(y)}h${f(w - 2 * r)}a${r} ${r} 0 0 1 ${r} ${r}v${f(h - 2 * r)}a${r} ${r} 0 0 1 ${-r} ${r}h${f(2 * r - w)}a${r} ${r} 0 0 1 ${-r} ${-r}v${f(2 * r - h)}a${r} ${r} 0 0 1 ${r} ${-r}z`; },
@@ -21,7 +22,7 @@ global.mgraphics = {
 	text_measure(t) { let w = 0; for (const c of t) w += /[ilI.,:'|]/.test(c) ? 0.28 : /[mwMW@]/.test(c) ? 0.86 : /[A-Z]/.test(c) ? 0.69 : 0.555; return [w * font * (bold ? 1.02 : 0.95), font]; },
 	show_text(t) { out.push(`<text x="${f(pos[0])}" y="${f(pos[1])}" font-family="Liberation Sans,Arial" font-weight="${bold ? 700 : 400}" font-size="${font}" fill="${col}">${t.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>`); d = ''; }
 };
-global.outlet = () => {}; global.arrayfromargs = (a) => Array.from(a); global.Task = function () { this.schedule = () => {}; };
+global.outlet = () => {}; global.arrayfromargs = (a) => Array.from(a); global.Task = function () { this.schedule = this.repeat = () => {}; };
 global.max = {}; global.jsarguments = ['x'].concat(big ? ['big'] : []);
 const FONT = {
 	'P': [30, 17, 17, 30, 16, 16, 16], 'R': [30, 17, 17, 30, 20, 18, 17], 'O': [14, 17, 17, 17, 17, 17, 14], 'G': [14, 17, 16, 23, 17, 17, 15],
@@ -45,5 +46,5 @@ const src = fs.readFileSync(path.join(__dirname, '..', 'device', 'quadrant2_pane
 const msg = (name, ...a) => `messagename=${JSON.stringify(name)};anything(...${JSON.stringify(a)});`;
 new Function('var messagename;' + src + ';' + (mode === 'roms' ? msg('roms', 1, 0) + msg('state', 0)
 	: msg('state', 2) + msg('lcd', ...rows) + msg('glass', ...glass) + msg('leds', 255, 0xfb, 0x13, 1) + msg('ctl', 'output', 5.45))
-	+ (mode === 'about' ? 'about=1;' : '') + 'paint();')();
+	+ (mode === 'about' ? 'about=1;' : '') + (big ? `fit(${W}, ${H});` : '') + 'paint();')();
 console.log(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${out.join('')}</svg>`);

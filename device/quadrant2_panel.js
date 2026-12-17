@@ -1,13 +1,13 @@
 // QUADRANT2 panel (jsui, ES5). Copyright (C) 2026 Transistor Labs. AGPL-3.0-or-later.
 //
-// The same script draws the device and the big window (argument "big": twice the size). In the
+// The same script draws the device and the big window (argument "big": it fills the window at any size). In the
 // device, invisible live.* controls lie over the knobs and keys, so they can be mapped and
 // automated; in the big window the script takes the mouse itself and moves those controls.
 //
 // From quadrant2~:  state n | roms f d | lcd <256 rows> | glass <64> | leds a b meter on | note s
 // From the patch:   ctl <name> <value>
 // Outlet 0, to quadrant2~:  key n | wheel n | push | loadrom | factory | refresh
-// Outlet 1, to the patch:   open | set <inputl|inputr|output|program> <value>
+// Outlet 1, to the patch:   open | set <inputl|inputr|output|program|ontop> <value>
 
 autowatch = 1;
 inlets = 1;
@@ -21,7 +21,8 @@ var VERSION = "0.1.0";
 var STORE = "https://ticcoross.gumroad.com/";
 var EMAIL = "ticcoross@gmail.com";
 var BIG = jsarguments.length > 1 && jsarguments[1] === "big";
-var W = 700, H = 169, Z = BIG ? 2 : 1;
+var W = 700, H = 169;
+var Z = BIG ? 2 : 1, OX = 0, OY = 0, winW = W * Z, winH = H * Z; // scale, margins, window size
 
 var C = {
 	bg: [27, 30, 35], edge: [52, 58, 67], txt: [238, 241, 245], sub: [169, 178, 191],
@@ -47,12 +48,12 @@ var KNOBS = [
 ];
 var WHEEL = { x: 552, y: 80, r: 37 };
 var VKEYS = [["-", 512, 22], ["ENTER", 536, 32], ["+", 570, 22]], VY = 137;
-var MENU = { x: 602, y: 36, w: 90, h: 16 }, OPEN = { x: 602, y: 143, w: 90, h: 20 };
+var MENU = { x: 602, y: 36, w: 90, h: 16 }, OPEN = { x: 602, y: 143, w: 52, h: 20 }, TOP = { x: 657, y: 143, w: 35, h: 20 };
 
 // ---- State ---------------------------------------------------------------------------------
 
 var ustate = -1, uroms = [0, 0], lcdRows = [], cg = [], uleds = [255, 255, 255, 0], noteText = "", noteUntil = 0;
-var ctlv = { inputl: 3.33, inputr: 3.33, output: 5.45, program: 0 };
+var ctlv = { inputl: 3.33, inputr: 3.33, output: 5.45, program: 0, ontop: 1 };
 var about = 0, sureUntil = 0, hits = [], drag = null, angle = 0, pressedKey = -1;
 
 function now() { return new Date().getTime(); }
@@ -254,8 +255,9 @@ function paint() {
 	var i, j;
 	hits = [];
 	mgraphics.save();
+	rgb(C.bg); frect(0, 0, winW, winH);
+	mgraphics.translate(OX, OY);
 	mgraphics.scale(Z, Z);
-	rgb(C.bg); frect(0, 0, W, H);
 
 	rgb(C.txt); text("QUADRANT2", 8, 12, 13, "l");
 	hit(4, 2, 180, 19, function () { about = about ? 0 : 1; });
@@ -313,11 +315,41 @@ function paint() {
 		hit(MENU.x, MENU.y, 20, MENU.h, function () { outlet(1, "set", "program", (ctlv.program + 99) % 100); });
 		hit(MENU.x + 70, MENU.y, 20, MENU.h, function () { outlet(1, "set", "program", (ctlv.program + 1) % 100); });
 	} else {
-		button(OPEN.x, OPEN.y, OPEN.w, OPEN.h, "OPEN BIG WINDOW", 7.5, false);
+		button(OPEN.x, OPEN.y, OPEN.w, OPEN.h, "DETACH", 7.5, false);
 		hit(OPEN.x, OPEN.y, OPEN.w, OPEN.h, function () { outlet(1, "open"); });
 	}
+	button(TOP.x, TOP.y, TOP.w, TOP.h, "ON TOP", 7, Number(ctlv.ontop) > 0);
+	if (BIG) hit(TOP.x, TOP.y, TOP.w, TOP.h, function () { outlet(1, "set", "ontop", Number(ctlv.ontop) > 0 ? 0 : 1); });
 	mgraphics.restore();
 }
+
+// ---- The detached window: the panel follows its size, in proportion and centred -------------
+
+function fit(w, h) {
+	winW = w; winH = h;
+	Z = Math.max(0.3, Math.min(w / W, h / H));
+	OX = Math.max(0, (w - W * Z) / 2);
+	OY = Math.max(0, (h - H * Z) / 2);
+}
+function follow() {
+	var wind = this.patcher ? this.patcher.wind : null;
+	if (!wind || !wind.visible) return;
+	var s = wind.size;
+	if (!s || s[0] < 50 || s[1] < 20 || (s[0] === winW && s[1] === winH)) return;
+	fit(s[0], s[1]);
+	this.box.setboxattr("patching_rect", [0, 0, winW, winH]);
+	this.box.setboxattr("presentation_rect", [0, 0, winW, winH]);
+	redraw();
+}
+follow.local = 1;
+fit.local = 1;
+if (BIG) {
+	var follower = new Task(follow, this);
+	follower.interval = 100;
+	follower.repeat();
+}
+function notifydeleted() { if (BIG) follower.cancel(); }
+notifydeleted.local = 1;
 
 // ---- Mouse ---------------------------------------------------------------------------------
 
@@ -332,7 +364,7 @@ function turn(d) { angle += d * 0.26; outlet(0, "wheel", d); redraw(); }
 function inCircle(x, y, c, r) { return (x - c.x) * (x - c.x) + (y - c.y) * (y - c.y) <= r * r; }
 
 function onclick(x, y, but, cmd, shift) {
-	x /= Z; y /= Z;
+	x = (x - OX) / Z; y = (y - OY) / Z;
 	for (var i = hits.length - 1; i >= 0; i--) {
 		var h = hits[i];
 		if (x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h) { h.act(); redraw(); return; }
@@ -345,7 +377,7 @@ function onclick(x, y, but, cmd, shift) {
 onclick.local = 1;
 
 function ondrag(x, y, but, cmd, shift) {
-	x /= Z; y /= Z;
+	x = (x - OX) / Z; y = (y - OY) / Z;
 	if (!drag) return;
 	if (drag.wheel) {
 		if (!but) { // a click without a turn is the wheel's push
@@ -374,14 +406,14 @@ ondrag.local = 1;
 function ondblclick(x, y, but, cmd, shift) {
 	if (BIG)
 		for (var i = 0; i < KNOBS.length; i++)
-			if (inCircle(x / Z, y / Z, KNOBS[i], KNOBS[i].r + 2)) { outlet(1, "set", KNOBS[i].name, KNOBS[i].init); return; }
+			if (inCircle((x - OX) / Z, (y - OY) / Z, KNOBS[i], KNOBS[i].r + 2)) { outlet(1, "set", KNOBS[i].name, KNOBS[i].init); return; }
 	onclick(x, y, but, cmd, shift);
 }
 ondblclick.local = 1;
 
 var scroll = 0;
 function onwheel(x, y, dx, dy) {
-	if (!inCircle(x / Z, y / Z, WHEEL, WHEEL.r)) return;
+	if (!inCircle((x - OX) / Z, (y - OY) / Z, WHEEL, WHEEL.r)) return;
 	scroll += dy * 4;
 	var n = scroll > 0 ? Math.floor(scroll) : Math.ceil(scroll);
 	if (n !== 0) { scroll -= n; turn(n > 5 ? 5 : n < -5 ? -5 : n); }

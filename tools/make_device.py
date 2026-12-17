@@ -101,13 +101,24 @@ qui = q.box("jsui", (40, 80, W * 2, H * 2), (0, 0, W * 2, H * 2), filename="quad
 qo0 = q.box("outlet", (40, 460, 30, 30), numinlets=1, numoutlets=0, index=1, comment="")
 qo1 = q.box("outlet", (120, 460, 30, 30), numinlets=1, numoutlets=0, index=2, comment="")
 load = q.obj("loadbang", 300, 20, 1, 1, ["bang"])
-flags = q.msg("window flags nogrow, window flags float, window exec", 300, 50, 300)
+flags = q.msg("window flags grow, window flags close, window exec", 300, 50, 300)
 this = q.obj("thispatcher", 620, 50, 1, 2)
 q.wire(qin, 0, qui, 0)
 q.wire(qui, 0, qo0, 0)
 q.wire(qui, 1, qo1, 0)
 q.wire(load, 0, flags, 0)
 q.wire(flags, 0, this, 0)
+# "ctl ontop 0/1" also keeps the window over Live's, or lets it go behind
+ctl = q.obj("route ctl", 300, 110, 1, 2)
+top = q.obj("route ontop", 300, 140, 1, 2)
+sel = q.obj("sel 0 1", 300, 170, 1, 3, ["bang", "bang", ""])
+q.wire(qin, 0, ctl, 0)
+q.wire(ctl, 0, top, 0)
+q.wire(top, 0, sel, 0)
+for n, word in enumerate(("nofloat", "float")):
+    m = q.msg(f"window flags {word}, window exec", 300 + n * 220, 200, 200)
+    q.wire(sel, n, m, 0)
+    q.wire(m, 0, this, 0)
 big = p.box("newobj", (800, 300, 120, 22), text="p QUADRANT2", numinlets=1, numoutlets=2, outlettype=["", ""],
             patcher=q.patcher((120, 120, W * 2, H * 2), 0, toolbarvisible=0, statusbarvisible=0, enablehscroll=0,
                               enablevscroll=0, openrect=[120.0, 120.0, W * 2.0, H * 2.0]))
@@ -125,7 +136,7 @@ for src in (panel, big):
     p.wire(r, 0, again, 0)
     p.wire(r, 0, opened, 0)
     if src == big:
-        setter = p.obj("route inputl inputr output program", 960, 300, 1, 5, w=200)
+        setter = p.obj("route inputl inputr output program ontop", 960, 300, 1, 6, w=240)
         p.wire(r, 1, setter, 0)
 
 # ---- Start ----------------------------------------------------------------------------------
@@ -152,6 +163,9 @@ menu = live("live.menu", (240, 140, 90, 16), (602, 36, 90, 16), "Program", "Prog
              "bordercolor": [0.29, 0.325, 0.373, 1.0], "fontsize": 9.0, "fontname": "Arial Bold"},
             parameter_enum=[f"P{n:02d}" for n in range(100)], parameter_initial_enable=1, parameter_initial=[0])
 controls.append((menu, "program"))
+ontop = live("live.text", (360, 140, 35, 20), (657, 143, 35, 20), "Window On Top", "On Top", 2, 2, ["", ""],
+             dict(NO_BUTTON, mode=1, text="", texton=""), parameter_enum=["off", "on"], parameter_initial_enable=1,
+             parameter_initial=[1])
 
 for k, (i, m) in enumerate(controls):
     x = 40 + k * 130
@@ -165,6 +179,14 @@ for k, (i, m) in enumerate(controls):
     p.wire(setter, k, i, 0)      # the big window moves the same control
     if m == "program":
         ui_program = to_ui
+
+# The window's own setting: only the panels want it. (A bang would flip a toggle: Live sends its
+# stored value itself when the device loads.)
+pt = p.obj("prepend ctl ontop", 560, 410)
+p.wire(ontop, 0, pt, 0)
+p.wire(pt, 0, panel, 0)
+p.wire(pt, 0, big, 0)
+p.wire(setter, 4, ontop, 0)
 
 # A program loaded by hand on the unit moves the menu without asking for it again.
 rp = p.obj("route program", 400, 550, 1, 2)
