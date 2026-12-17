@@ -37,7 +37,7 @@ struct t_quad {
 	t_clock *clock;
 	void *qelem;
 	double inL, inR, out;
-	long started, restored, pendingProgram, shownState, shownProgram, ticks, value;
+	long started, restored, pendingProgram, shownState, shownProgram, ticks, value, linked;
 };
 
 static t_class *s_class = nullptr;
@@ -454,7 +454,15 @@ static void m_program(t_quad *x, long n)
 		x->pendingProgram = n;
 }
 
-static void levels(t_quad *x) { x->engine->setLevels(x->inL, x->inR, x->out); }
+static void levels(t_quad *x) { x->engine->setLevels(x->inL, x->linked ? x->inL : x->inR, x->out); }
+// linkin 0/1: INPUT R follows INPUT L; unlinked, it stays where it was
+static void m_linkin(t_quad *x, long v)
+{
+	if (x->linked && !v)
+		x->inR = x->inL;
+	x->linked = v != 0;
+	levels(x);
+}
 static void m_inputl(t_quad *x, double v) { x->inL = v; levels(x); }
 static void m_inputr(t_quad *x, double v) { x->inR = v; levels(x); }
 static void m_output(t_quad *x, double v) { x->out = v; levels(x); }
@@ -496,7 +504,7 @@ static void *quad_new(t_symbol *, long, t_atom *)
 	x->shown = new quad::Display();
 	x->inL = x->inR = 3.33;
 	x->out = 5.45;
-	x->started = x->restored = x->ticks = 0;
+	x->started = x->restored = x->ticks = x->linked = 0;
 	x->pendingProgram = x->shownState = x->shownProgram = x->value = -1;
 	x->qelem = qelem_new(x, (method)poll);
 	x->clock = clock_new(x, (method)tick);
@@ -547,6 +555,7 @@ void ext_main(void *)
 	class_addmethod(c, (method)m_program, "program", A_LONG, 0);
 	class_addmethod(c, (method)m_inputl, "inputl", A_FLOAT, 0);
 	class_addmethod(c, (method)m_inputr, "inputr", A_FLOAT, 0);
+	class_addmethod(c, (method)m_linkin, "linkin", A_LONG, 0);
 	class_addmethod(c, (method)m_output, "output", A_FLOAT, 0);
 	class_addmethod(c, (method)m_libopen, "libopen", 0);
 	class_addmethod(c, (method)m_libload, "libload", A_LONG, 0);

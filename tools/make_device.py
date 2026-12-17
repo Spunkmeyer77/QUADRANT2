@@ -149,8 +149,11 @@ for src in (panel, big):
     p.wire(r, 0, again, 0)
     p.wire(r, 0, opened, 0)
     if src == big:
-        setter = p.obj("route inputl inputr output program ontop", 960, 300, 1, 6, w=240)
+        setter = p.obj("route inputl inputr output program ontop linkin", 960, 300, 1, 7, w=280)
         p.wire(r, 1, setter, 0)
+        p.wire(panel_route, 1, setter, 0)
+    else:
+        panel_route = r
 
 # ---- Start ----------------------------------------------------------------------------------
 
@@ -192,6 +195,23 @@ for k, (i, m) in enumerate(controls):
     p.wire(setter, k, i, 0)      # the big window moves the same control
     if m == "program":
         ui_program = to_ui
+
+# LINK: INPUT R follows INPUT L. The engine and the panels do it; the dial of INPUT R is kept in step.
+link = live("live.text", (440, 140, 40, 15), (33, 91, 40, 15), "Link Inputs", "Link In", 2, 2, ["", ""],
+            dict(NO_BUTTON, mode=1, text="", texton=""), parameter_enum=["off", "on"], parameter_initial_enable=1,
+            parameter_initial=[0])
+for k, (words, dests) in enumerate((("linkin", [eng]), ("ctl linkin", [panel, big]))):
+    m = p.obj("prepend " + words, 840, 380 + 30 * k)
+    p.wire(link, 0, m, 0)
+    for d in dests:
+        p.wire(m, 0, d, 0)
+p.wire(setter, 5, link, 0)
+gate = p.obj("gate", 840, 440, 2, 1, w=40)
+follow = p.obj("prepend set", 840, 470)
+p.wire(link, 0, gate, 0)
+p.wire(controls[0][0], 0, gate, 1)
+p.wire(gate, 0, follow, 0)
+p.wire(follow, 0, controls[1][0], 0)
 
 # The window's own setting: only the panels want it. (A bang would flip a toggle: Live sends its
 # stored value itself when the device loads.)

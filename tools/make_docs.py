@@ -98,6 +98,7 @@ manual += [
     chapter("The controls",
             table([["<b>Control</b>", "<b>What it does</b>"],
                    ["INPUT L, INPUT R", "Input levels. 3.33 is unity gain. The meters light at -32, -12 and -3 dB; keep CLIP dark."],
+                   ["LINK", "When lit, INPUT R follows INPUT L. Switch it off and INPUT R stays where it is, free again."],
                    ["OUTPUT", "Output level. At 5.45 a dry sound comes out as loud as it went in."],
                    ["PROGRAM menu", "Factory presets P00 to P99. It can be automated; the change takes one to three seconds, as the unit finds and loads the program."],
                    ["VALUE wheel", "Drag round it, or scroll over it, to turn. Click it to enter. The -, ENTER and + buttons do the same."],
@@ -148,6 +149,7 @@ manual += [
 
 HISTORY = [("0.1.0", "First version", [
     "Emulation of the QuadraVerb 2 running firmware 2.01, with its display, 16 buttons and value wheel.",
+    "LINK button: INPUT R follows INPUT L.",
     "Automatable input levels, output level and program; every button can be mapped; two banks for Push 3.",
     "Preset library shared by all Sets: save, search, categories, favourites, previous and next, .syx import.",
     "Detached window that can be resized and kept on top.",

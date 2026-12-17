@@ -35,6 +35,10 @@ for (const big of [false, true]) {
 	p.click(490, 35); assert(!p.st().libOpen);
 	p.click(552, 80); assert.deepEqual(last(), [0, 'push']);
 	p.drag(552, 50, 582, 80); assert.equal(last()[1], 'wheel'); assert(last()[2] > 0);
+	p.msg('ctl', 'inputl', 7); p.msg('ctl', 'linkin', 1);
+	if (big) { p.drag(76, 54, 76, 44); assert.equal(last()[2], 'inputl'); assert(last()[3] > 7); }
+	p.msg('ctl', 'linkin', 0); if (!big) assert.deepEqual(last(), [1, 'set', 'inputr', 7]);
+	if (big) { p.click(53, 98); assert.deepEqual(last(), [1, 'set', 'linkin', 1]); }
 	if (!big) { p.click(620, 153); assert.deepEqual(last(), [1, 'open']); }
 	else { p.click(130, 120); assert.deepEqual(last(), [0, 'key', 3]); p.click(675, 153); assert.deepEqual(last(), [1, 'set', 'ontop', 0]); }
 }

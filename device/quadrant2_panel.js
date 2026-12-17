@@ -11,7 +11,7 @@
 // Outlet 0, to quadrant2~:  key n | wheel n | push | loadrom | factory | refresh
 //                   libopen | libload id | libfav id | libdelete id | libcapture | libsave name
 //                   libimport | libfolder        (ids: 0-99 factory, 1000 and up the library)
-// Outlet 1, to the patch:   open | set <inputl|inputr|output|program|ontop> <value>
+// Outlet 1, to the patch:   open | set <inputl|inputr|output|program|ontop|linkin> <value>
 
 autowatch = 1;
 inlets = 1;
@@ -75,6 +75,7 @@ var KNOBS = [
 	{ name: "inputr", label: "INPUT R", x: 76, y: 54, r: 16, init: 3.33 },
 	{ name: "output", label: "OUTPUT", x: 647, y: 106, r: 18, init: 5.45 }
 ];
+var LINK = { x: 33, y: 91, w: 40, h: 15 };
 var WHEEL = { x: 552, y: 80, r: 37 };
 var VKEYS = [["-", 512, 22], ["ENTER", 536, 32], ["+", 570, 22]], VY = 137;
 var PBAR = { x: 602, y: 57, w: 90, h: 16 };
@@ -83,7 +84,7 @@ var MENU = { x: 602, y: 36, w: 90, h: 16 }, OPEN = { x: 602, y: 143, w: 52, h: 2
 // ---- State ---------------------------------------------------------------------------------
 
 var ustate = -1, uroms = [0, 0], lcdRows = [], cg = [], uleds = [255, 255, 255, 0], noteText = "", noteUntil = 0;
-var ctlv = { inputl: 3.33, inputr: 3.33, output: 5.45, program: 0, ontop: 1 };
+var ctlv = { inputl: 3.33, inputr: 3.33, output: 5.45, program: 0, ontop: 1, linkin: 0 };
 var items = [], incoming = [], libOpen = 0, cat = "All", page = 0, query = "", current = { id: -1, name: "" };
 var panelPatcher = this.patcher; // also reached from handlers, where "this" is something else
 var naming = 0, deleteUntil = 0, PER = 15, shown = [];
@@ -104,6 +105,10 @@ function anything() {
 	else if (m === "presets") openLibrary(!libOpen);
 	else if (m === "ctl" && a.length > 1) {
 		if (a[0] === "value" && ctlv.value !== undefined) angle += (a[1] - ctlv.value) * 0.26;
+		if (a[0] === "linkin" && linked() && !Number(a[1])) { // unlinked: INPUT R stays where INPUT L had it
+			ctlv.inputr = ctlv.inputl;
+			if (!BIG) outlet(1, "set", "inputr", Number(ctlv.inputl));
+		}
 		ctlv[a[0]] = a[1];
 		if (a[0] === "program" && state2()) current = { id: Number(a[1]), name: "" };
 	}
@@ -119,6 +124,7 @@ function anything() {
 	redraw();
 }
 
+function linked() { return Number(ctlv.linkin) > 0; }
 function state2() { return ustate === 2; }
 
 // ---- The preset library --------------------------------------------------------------------
@@ -226,13 +232,14 @@ function arcLine(x, y, r, a0, a1, w) {
 	mgraphics.stroke();
 }
 function knob(k) {
-	var v = ctlv[k.name] / 10, a0 = -2.356, a = a0 + 4.712 * v, s = Math.sin(a), c = Math.cos(a);
+	var shown = k.name === "inputr" && linked() ? ctlv.inputl : ctlv[k.name];
+	var v = shown / 10, a0 = -2.356, a = a0 + 4.712 * v, s = Math.sin(a), c = Math.cos(a);
 	rgb(C.txt); text(k.label, k.x, k.y - k.r - 6, 8);
 	rgb(C.edge); arcLine(k.x, k.y, k.r, a0, 2.356, 2.4);
 	if (v > 0.005) { rgb(C.on); arcLine(k.x, k.y, k.r, a0, a, 2.4); }
 	rgb(C.knob); oval(k.x, k.y, k.r - 3.5);
 	rgb(C.txt); line(k.x + s * (k.r - 11), k.y - c * (k.r - 11), k.x + s * (k.r - 5), k.y - c * (k.r - 5), 2.2);
-	rgb(C.sub); text(Number(ctlv[k.name]).toFixed(2), k.x, k.y + k.r + 5, 8);
+	rgb(C.sub); text(Number(shown).toFixed(2), k.x, k.y + k.r + 5, 8);
 }
 
 function drawLine() {
@@ -471,6 +478,13 @@ function paint() {
 
 	for (i = 0; i < KNOBS.length; i++) knob(KNOBS[i]);
 
+	// LINK: INPUT R follows INPUT L
+	rgb(linked() ? C.on : C.edge);
+	line(30, 82, 30, 98.5, 1); line(30, 98.5, LINK.x, 98.5, 1);
+	line(76, 82, 76, 98.5, 1); line(76, 98.5, LINK.x + LINK.w, 98.5, 1);
+	button(LINK.x, LINK.y, LINK.w, LINK.h, "LINK", 7.5, linked());
+	if (BIG) hit(LINK.x, LINK.y, LINK.w, LINK.h, function () { outlet(1, "set", "linkin", linked() ? 0 : 1); });
+
 	// the input meter: -32, -12, -3 dB and CLIP, left over right
 	for (i = 0; i < 2; i++) {
 		rgb(C.txt); text(i ? "R" : "L", 11, 131 + i * 12, 8);
@@ -586,7 +600,10 @@ function onclick(x, y, but, cmd, shift) {
 	if (inCircle(x, y, WHEEL, WHEEL.r)) { drag = { wheel: 1, x: x, y: y, rest: 0, moved: 0 }; return; }
 	if (BIG)
 		for (i = 0; i < KNOBS.length; i++)
-			if (inCircle(x, y, KNOBS[i], KNOBS[i].r + 2)) drag = { knob: KNOBS[i], y: y, v: Number(ctlv[KNOBS[i].name]) };
+			if (inCircle(x, y, KNOBS[i], KNOBS[i].r + 2)) {
+				var k = linked() && i === 1 ? KNOBS[0] : KNOBS[i]; // linked: either knob moves both
+				drag = { knob: k, y: y, v: Number(ctlv[k.name]) };
+			}
 }
 onclick.local = 1;
 
@@ -620,7 +637,7 @@ ondrag.local = 1;
 function ondblclick(x, y, but, cmd, shift) {
 	if (BIG)
 		for (var i = 0; i < KNOBS.length; i++)
-			if (inCircle((x - OX) / Z, (y - OY) / Z, KNOBS[i], KNOBS[i].r + 2)) { outlet(1, "set", KNOBS[i].name, KNOBS[i].init); return; }
+			if (inCircle((x - OX) / Z, (y - OY) / Z, KNOBS[i], KNOBS[i].r + 2)) { outlet(1, "set", KNOBS[linked() && i === 1 ? 0 : i].name, KNOBS[i].init); return; }
 	onclick(x, y, but, cmd, shift);
 }
 ondblclick.local = 1;
