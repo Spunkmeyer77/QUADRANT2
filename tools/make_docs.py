@@ -87,7 +87,9 @@ manual += [
             P("<b>macOS security warning.</b> QUADRANT2 isn't notarised by Apple, so macOS may say that <i>quadrant2~.mxo</i> can't be opened or is "
               "from an unidentified developer. Close Live, open <b>Terminal</b>, type the line below with a space at the end, drag the QUADRANT2 folder "
               "into the window and press Return. Then open Live again."),
-            Paragraph("xattr -dr com.apple.quarantine ", code)),
+            Paragraph("xattr -dr com.apple.quarantine ", code),
+            P("<b>To update,</b> quit Live completely (Cmd+Q on a Mac), replace the folder with the new one, do the security step again on a Mac, and open "
+              "Live. If Live stays open, it keeps running the old engine.")),
     chapter("First start: the ROM files",
             P("The device needs two files. They are other companies' work, so they aren't included and Transistor Labs can't supply them."),
             table([["<b>File</b>", "<b>Size</b>", "<b>What it is</b>"], ["qv2_v201e.bin", "128 KB", "The unit's firmware, version 2.01"],
@@ -148,7 +150,9 @@ manual += [
               "github.com/Spunkmeyer77/QUADRANT2."),
             P("Not affiliated with or endorsed by Alesis. Alesis and QuadraVerb are trademarks of their owner and are used only to say what is emulated."))]
 
-HISTORY = [("0.1.1", "Clearer to edit", [
+HISTORY = [("0.1.2", "Edits kept with the Live Set", [
+    "Edits that aren't stored come back when the Live Set is opened again, also in Sets saved with v0.1.0 and v0.1.1."]),
+    ("0.1.1", "Clearer to edit", [
     "The value being edited is lit in the display.",
     "The PROGRAM menu lists the factory presets by name.",
     "The dark ring over the knobs in the device is gone."]),
