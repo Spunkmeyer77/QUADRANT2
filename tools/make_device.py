@@ -230,6 +230,13 @@ p.wire(rp, 0, ps, 0)
 p.wire(ps, 0, menu, 0)
 p.wire(rp, 0, ui_program, 0)
 
+# The menu's entries are P00-P99 until the device has read the presets' names off the firmware.
+rn = p.obj("route names", 520, 550, 1, 2)
+pr = p.obj("prepend _parameter_range", 520, 520, w=150)
+p.wire(eng, 2, rn, 0)
+p.wire(rn, 0, pr, 0)
+p.wire(pr, 0, menu, 0)
+
 # ---- The unit's keys, as momentary buttons that can be mapped --------------------------------
 
 js = (ROOT / "device" / "quadrant2_panel.js").read_text()

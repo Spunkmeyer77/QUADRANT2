@@ -100,7 +100,7 @@ manual += [
                    ["INPUT L, INPUT R", "Input levels. 3.33 is unity gain. The meters light at -32, -12 and -3 dB; keep CLIP dark."],
                    ["LINK", "When lit, INPUT R follows INPUT L. Switch it off and INPUT R stays where it is, free again."],
                    ["OUTPUT", "Output level. At 5.45 a dry sound comes out as loud as it went in."],
-                   ["PROGRAM menu", "Factory presets P00 to P99. It can be automated; the change takes one to three seconds, as the unit finds and loads the program."],
+                   ["PROGRAM menu", "The 100 factory presets by name, read from your firmware. It can be automated; the change takes one to three seconds, as the unit finds and loads the program."],
                    ["VALUE wheel", "Drag round it, or scroll over it, to turn. Click it to enter. The -, ENTER and + buttons do the same."],
                    ["The 16 buttons", "The unit's own front panel keys. A lit button is the page you are on."],
                    ["PRESETS, with arrows", "Opens the preset library. The arrows load the previous or next preset."],

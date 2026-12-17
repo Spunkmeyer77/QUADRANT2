@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Transistor Labs. AGPL-3.0-or-later (see LICENSE).
 //
 // Inlets:  0 signal left and messages, 1 signal right.
-// Outlets: 0, 1 signal; 2 display messages (state, roms, lcd, glass, mark, leds, program, note,
+// Outlets: 0, 1 signal; 2 display messages (state, roms, lcd, glass, mark, leds, program, names, note,
 //          and the library: libclear, libitem, libdone, preset, saveas, folder);
 //          3 "set ram ..." for the pattr that keeps the unit's memory in the Live set.
 #include "ext.h"
@@ -79,6 +79,20 @@ static void sendItem(t_quad *x, long id, const std::string &name, const std::str
 	outlet_anything(x->outDisplay, gensym("libitem"), 4, av);
 }
 
+// names <100 symbols>: the factory presets, for Live's Program menu
+static void sendNames(t_quad *x)
+{
+	if (x->names->size() != 100)
+		return;
+	t_atom av[100];
+	for (size_t n = 0; n < 100; ++n)
+		atom_setsym(av + n, gensym(((n < 10 ? "0" : "") + std::to_string(n) + " " + (*x->names)[n]).c_str()));
+	outlet_anything(x->outDisplay, gensym("names"), 100, av);
+	const int p = x->engine->loadedProgram(); // the menu keeps its place
+	if (p >= 0)
+		sendLongs(x->outDisplay, "program", {p});
+}
+
 static void sendLibrary(t_quad *x)
 {
 	outlet_anything(x->outDisplay, gensym("libclear"), 0, nullptr);
@@ -115,6 +129,7 @@ static void pollNames(t_quad *x)
 	*x->names = x->nameScan->get();
 	if (x->names->size() == 100)
 		x->library->keepFactoryNames(*x->names);
+	sendNames(x);
 	sendLibrary(x);
 }
 
@@ -167,6 +182,7 @@ static void poll(t_quad *x)
 			sendRoms(x);
 			boot(x);
 			needNames(x);
+			sendNames(x);
 			sendLibrary(x);
 		}
 	}
@@ -236,6 +252,7 @@ static void doStart(t_quad *x, t_symbol *, short, t_atom *)
 	boot(x);
 	x->library->scan();
 	needNames(x);
+	sendNames(x);
 	sendLibrary(x);
 }
 static void m_start(t_quad *x) { defer_low(x, (method)doStart, nullptr, 0, nullptr); }
@@ -317,6 +334,7 @@ static void doLoadRom(t_quad *x, t_symbol *, short, t_atom *)
 	if (x->engine->roms().complete()) {
 		boot(x);
 		needNames(x);
+		sendNames(x);
 	}
 }
 static void m_loadrom(t_quad *x) { defer_low(x, (method)doLoadRom, nullptr, 0, nullptr); }

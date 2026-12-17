@@ -546,7 +546,9 @@ function paint() {
 		hit(PBAR.x + 72, PBAR.y, 18, PBAR.h, function () { step(1); });
 		button(MENU.x, MENU.y, 20, MENU.h, "-", 11, false);
 		button(MENU.x + 70, MENU.y, 20, MENU.h, "+", 11, false);
-		rgb(C.txt); text("P" + (ctlv.program < 10 ? "0" : "") + ctlv.program, MENU.x + 45, MENU.y + 8, 10);
+		var entry = "P" + (ctlv.program < 10 ? "0" : "") + ctlv.program, size = 10;
+		for (i = 0; i < items.length; i++) if (items[i].id === Number(ctlv.program)) { entry = items[i].name; size = 6.2; }
+		rgb(C.txt); text(clip(entry, size, 48), MENU.x + 45, MENU.y + 8, size);
 		hit(MENU.x, MENU.y, 20, MENU.h, function () { outlet(1, "set", "program", (ctlv.program + 99) % 100); });
 		hit(MENU.x + 70, MENU.y, 20, MENU.h, function () { outlet(1, "set", "program", (ctlv.program + 1) % 100); });
 	} else {
