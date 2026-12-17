@@ -1,0 +1,5 @@
+build*/
+externals/
+dist/
+*.part
+.DS_Store

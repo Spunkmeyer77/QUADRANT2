@@ -1,0 +1,18 @@
+set_property(DIRECTORY PROPERTY max::external YES)
+set(AUTHOR_DOMAIN "com.ticcoross")
+set(COPYRIGHT_STRING "Copyright (c) 2026 Transistor Labs. AGPL-3.0. Emulation from Lemus.")
+set(GIT_VERSION_TAG "${QUAD_VERSION}")
+
+project(quadrant2_tilde C CXX)
+
+target_sources(quadrant2_tilde PRIVATE quadrant2~.cpp ${QUAD_SOURCES})
+target_include_directories(quadrant2_tilde PRIVATE ${QUAD_INCLUDES})
+set_target_properties(quadrant2_tilde PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+if(WIN32)
+	target_compile_definitions(quadrant2_tilde PRIVATE NOMINMAX)
+endif()
+if(MSVC)
+	target_compile_options(quadrant2_tilde PRIVATE /O2 /utf-8 /EHsc)
+else()
+	target_compile_options(quadrant2_tilde PRIVATE -O3)
+endif()
