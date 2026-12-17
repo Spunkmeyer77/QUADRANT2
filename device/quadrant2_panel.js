@@ -22,7 +22,7 @@ mgraphics.init();
 mgraphics.relative_coords = 0;
 mgraphics.autofill = 0;
 
-var VERSION = "0.1.0";
+var VERSION = "0.1.1";
 var STORE = "https://ticcoross.gumroad.com/";
 var EMAIL = "ticcoross@gmail.com";
 var BIG = jsarguments.length > 1 && jsarguments[1] === "big";

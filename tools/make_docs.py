@@ -116,7 +116,7 @@ manual += [
             N("Pick a preset with the PROGRAM menu, or press <b>PROGRAM</b>, turn the wheel and press <b>ENTER</b>.",
               "Choose a block with <b>BLOCK</b> left and right. The triangle in the display shows which one.",
               "Press <b>TYPE</b> to choose its effect, <b>PARAM</b> for its settings and <b>MIX</b> for its levels.",
-              "The <b>lit block</b> in the display is the value you are editing. Turn the wheel to change it, and press <b>ENTER</b> for the next one.",
+              "The <b>lit block</b> in the display is the value you are editing. Turn the wheel to change it, and press <b>ENTER</b> for the next one (on a delay time, ENTER taps the tempo instead).",
               "Move through the pages with <b>PAGE</b> left and right.",
               "<b>ROUTING</b> joins the blocks; <b>MOD</b> sets up modulation; <b>NAME</b> renames the program.",
               "<b>COMPARE</b> plays the stored version against your edit."),
@@ -148,7 +148,11 @@ manual += [
               "github.com/Spunkmeyer77/QUADRANT2."),
             P("Not affiliated with or endorsed by Alesis. Alesis and QuadraVerb are trademarks of their owner and are used only to say what is emulated."))]
 
-HISTORY = [("0.1.0", "First version", [
+HISTORY = [("0.1.1", "Clearer to edit", [
+    "The value being edited is lit in the display.",
+    "The PROGRAM menu lists the factory presets by name.",
+    "The dark ring over the knobs in the device is gone."]),
+    ("0.1.0", "First version", [
     "Emulation of the QuadraVerb 2 running firmware 2.01, with its display, 16 buttons and value wheel.",
     "LINK button: INPUT R follows INPUT L.",
     "Automatable input levels, output level and program; every button can be mapped; two banks for Push 3.",
