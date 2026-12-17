@@ -64,7 +64,8 @@ def field(patch, ui, x, y, scale):
     patch.wire(pre, 0, ui, 0)
 
 CLEAR = [0.0, 0.0, 0.0, 0.0]
-NO_DIAL = dict({k: CLEAR for k in ("dialcolor", "activedialcolor", "needlecolor", "activeneedlecolor", "panelcolor",
+NO_DIAL = dict({k: CLEAR for k in ("dialcolor", "activedialcolor", "fgdialcolor", "activefgdialcolor", "needlecolor",
+                                   "activeneedlecolor", "panelcolor", "bordercolor",
                                    "focusbordercolor", "textcolor", "tricolor")}, showname=0, shownumber=0)
 NO_BUTTON = {k: CLEAR for k in ("bgcolor", "bgoncolor", "activebgcolor", "activebgoncolor", "bordercolor",
                                 "focusbordercolor", "textcolor", "textoncolor", "activetextcolor", "activetextoncolor")}
