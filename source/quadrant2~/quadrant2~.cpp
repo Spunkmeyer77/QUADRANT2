@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Transistor Labs. AGPL-3.0-or-later (see LICENSE).
 //
 // Inlets:  0 signal left and messages, 1 signal right.
-// Outlets: 0, 1 signal; 2 display messages (state, roms, lcd, glass, leds, program, note,
+// Outlets: 0, 1 signal; 2 display messages (state, roms, lcd, glass, mark, leds, program, note,
 //          and the library: libclear, libitem, libdone, preset, saveas, folder);
 //          3 "set ram ..." for the pattr that keeps the unit's memory in the Live set.
 #include "ext.h"
@@ -148,6 +148,8 @@ static void sendDisplay(t_quad *x, const quad::Display &d, bool all)
 		sendLongs(x->outDisplay, "lcd", rows);
 		sendLongs(x->outDisplay, "glass", std::vector<long>(d.cgram.begin(), d.cgram.end()));
 	}
+	if (all || d.markFrom != x->shown->markFrom || d.markTo != x->shown->markTo)
+		sendLongs(x->outDisplay, "mark", {d.markFrom, d.markTo});
 	if (all || d.leds != x->shown->leds || d.on != x->shown->on)
 		sendLongs(x->outDisplay, "leds", {d.leds[0], d.leds[1], d.leds[2], d.on ? 1 : 0});
 	*x->shown = d;

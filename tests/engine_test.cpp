@@ -202,6 +202,28 @@ int main(int argc, char **argv)
 		check(decodeState(v, back) && back == ram && v.size() < 32767, "the worst case fits a Max list");
 	}
 
+	// the value under the cursor, on lines firmware 2.01 shows
+	{
+		struct { const char *line; int cursor; const char *value; } lines[] = {
+			{"SPEED:16  DEPTH:50  FEEDBACK:+80", 0x06, "16"}, {"SPEED:16  DEPTH:50  FEEDBACK:+80", 0x1e, "+80"},
+			{"SPEED:16  DEPTH:90  FEEDBACK:-99", 0x1e, "-99"}, {"DECAY:2.70s  DAMPING HI:60 LO: 0", 0x06, "2.70s"},
+			{"DECAY:2.70s  DAMPING HI:60 LO: 0", 0x1f, "0"}, {"REVERB TYPE: LARGE ROOM         ", 0x0d, "LARGE ROOM"},
+			{"MOD 1 TO:RVB 1-INPUT HI ROLL OFF", 0x04, "1"}, {"MOD 1 TO:RVB 1-INPUT HI ROLL OFF", 0x09, "RVB"},
+			{"MOD 1 TO:RVB 1-INPUT HI ROLL OFF", 0x0f, "INPUT"}, {"MOVE BLOCK: 1  INTO BLOCK  1    ", 0x0c, "1"},
+			{"DIG CH IN: L=1,R=2  OUT: L=1,R=2", 0x0d, "1"}, {"EDIT NAME: \"Concert Hall  \"     ", 0x0e, "n"},
+			{"PREDELAY:115mS MIX:DIRECT 84~DLY", 0x09, "115mS"}, {"LEVEL TO L/R:RVB= 70%           ", 0x12, "70%"}};
+		bool ok = true;
+		for (const auto &l : lines) {
+			const auto m = valueAt(l.line, l.cursor);
+			const std::string v = m.first < 0 ? "" : std::string(l.line).substr(size_t(m.first), size_t(m.second - m.first + 1));
+			if (v != l.value) {
+				ok = false;
+				std::printf("      %s at %d: \"%s\"\n", l.line, l.cursor, v.c_str());
+			}
+		}
+		check(ok, "the value the wheel changes is found on the line");
+	}
+
 	// ROM files
 	const auto tmp = std::filesystem::temp_directory_path() / "quadrant2-test";
 	std::filesystem::remove_all(tmp);
@@ -349,6 +371,7 @@ int main(int argc, char **argv)
 			run(e, 1.5, 44100);
 			std::printf("      %s\n", text(e).c_str());
 			const std::string page = text(e);
+			check(text(e).substr(size_t(e.display().markFrom), size_t(e.display().markTo - e.display().markFrom + 1)) == "2.95s", "the value being edited is marked");
 			const auto kept = wait(e, 44100);
 			check(kept.kind == Engine::Event::kState && text(e) == page, "saving leaves the display alone");
 			e.capture();

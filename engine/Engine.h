@@ -14,6 +14,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace quad {
@@ -46,12 +47,17 @@ private:
 // The factory presets' names, read off the display of a second, silent unit (a second's work).
 std::vector<std::string> factoryNames(const Bytes &firmware, const std::atomic<bool> &cancel);
 
+// The firmware puts the LCD's cursor on one character of the value the wheel changes: the whole
+// value's first and last characters.
+std::pair<int, int> valueAt(const std::string &line, int cursor);
+
 struct Display {
 	std::array<uint8_t, 32> text{};
 	std::array<uint8_t, 64> cgram{};
 	std::array<uint8_t, 3> leds{{0xff, 0xff, 0xff}}; // U10, U11, the meter; active low
 	bool on = false;
-	bool operator==(const Display &o) const { return text == o.text && cgram == o.cgram && leds == o.leds && on == o.on; }
+	int markFrom = -1, markTo = -1; // the characters of the value the wheel changes
+	bool operator==(const Display &o) const { return text == o.text && cgram == o.cgram && leds == o.leds && on == o.on && markFrom == o.markFrom && markTo == o.markTo; }
 };
 
 class Engine {
@@ -123,6 +129,7 @@ private:
 	int shownPreset() const;
 	int shownPlace() const;
 	bool shownEdited() const { return (m_unit->board().lcd().cgram[0] & 1) != 0; } // the EDITED flag
+	void followCursor(double seconds);
 	void publish();
 
 	RomSet m_roms;
@@ -163,6 +170,8 @@ private:
 	std::atomic<double> m_sinceEdit{0};
 	std::atomic<double> m_inL{3.33}, m_inR{3.33}, m_out{5.45};
 
+	int m_cursor = -1, m_cursorSeen = -1;
+	double m_cursorTime = 0;
 	mutable std::mutex m_displayLock;
 	Display m_display;
 };

@@ -153,6 +153,7 @@ void Engine::boot(Bytes ram)
 	m_tapGap = m_pushLeft = 0;
 	m_sinceDetent = 1;
 	m_sincePush = -1;
+	m_cursor = m_cursorSeen = -1;
 	m_wheel = 0;
 	m_select = kIdle;
 	m_edited = false;
@@ -562,6 +563,47 @@ void Engine::stepSelect(double seconds)
 
 // ---- Audio --------------------------------------------------------------------------------
 
+std::pair<int, int> valueAt(const std::string &line, int cursor)
+{
+	const int n = int(line.size());
+	if (cursor < 0 || cursor >= n)
+		return {-1, -1};
+	if (line.rfind("EDIT NAME", 0) == 0 || line[size_t(cursor)] == ' ')
+		return {cursor, cursor}; // a letter at a time
+	auto ends = [&](int i) { return i < 0 || i >= n || std::string(" :=,\"").find(line[size_t(i)]) != std::string::npos; };
+	// a '-' is a sign after a space or a colon, else it joins two values ("1-INPUT", "User1-99")
+	auto joins = [&](int i) { return line[size_t(i)] == '-' && !ends(i - 1); };
+	int from = cursor, to = cursor;
+	while (!ends(from - 1) && !joins(from - 1))
+		--from;
+	while (!ends(to + 1) && !joins(to + 1))
+		++to;
+	// words that are the line's only value ("REVERB TYPE: LARGE ROOM") go together
+	int before = from - 1, last = n - 1;
+	while (before >= 0 && line[size_t(before)] == ' ')
+		--before;
+	while (last > to && line[size_t(last)] == ' ')
+		--last;
+	if (before >= 0 && line[size_t(before)] == ':' && last > to) {
+		const std::string rest = line.substr(size_t(to + 1), size_t(last - to));
+		if (rest.find_first_of(":=-,\"") == std::string::npos && rest.find("  ") == std::string::npos)
+			to = last;
+	}
+	return {from, to};
+}
+
+// The cursor leaves its place for a few milliseconds whenever the firmware writes: take where it rests.
+void Engine::followCursor(double seconds)
+{
+	const auto &lcd = m_unit->board().lcd();
+	const int at = lcd.displayOn && lcd.cursor != 0 && !lcd.cgMode && lcd.addr < 32 ? lcd.addr : -1;
+	if (at != m_cursorSeen) {
+		m_cursorSeen = at;
+		m_cursorTime = 0;
+	} else if ((m_cursorTime += seconds) > 0.025)
+		m_cursor = at;
+}
+
 void Engine::publish()
 {
 	std::unique_lock<std::mutex> lock(m_displayLock, std::try_to_lock);
@@ -574,6 +616,9 @@ void Engine::publish()
 	std::copy(std::begin(b.lcd().cgram), std::end(b.lcd().cgram), m_display.cgram.begin());
 	m_display.leds = {{b.latch(0), b.latch(1), b.latch(3)}};
 	m_display.on = b.lcd().displayOn;
+	const auto mark = valueAt(std::string(line, line + m_display.text.size()), m_cursor);
+	m_display.markFrom = mark.first;
+	m_display.markTo = mark.second;
 }
 
 void Engine::process(const double *inL, const double *inR, double *outL, double *outR, int n)
@@ -613,6 +658,7 @@ void Engine::process(const double *inL, const double *inR, double *outL, double 
 			m_fIn[1][size_t(i)] = std::isfinite(r) ? float(r) : 0.0f;
 		}
 		u.process(m_fIn[0].data(), m_fIn[1].data(), m_fOut[0].data(), m_fOut[1].data(), len);
+		followCursor(t);
 		for (int i = 0; i < len; ++i) {
 			outL[at + i] = double(m_fOut[0][size_t(i)]);
 			outR[at + i] = double(m_fOut[1][size_t(i)]);

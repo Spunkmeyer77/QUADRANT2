@@ -36,8 +36,10 @@ void Hd44780::write(bool rs, uint8_t v)
 	} else if (v & 0x10) {
 		if (!(v & 0x08))
 			step(v & 0x04); // cursor shift moves the address; a display shift isn't used
-	} else if (v & 0x08)
+	} else if (v & 0x08) {
 		displayOn = (v & 0x04) != 0;
+		cursor = v & 0x03; // QUADRANT2: the underline (bit 1) and the blinking block (bit 0)
+	}
 	else if (v & 0x04)
 		incr = (v & 0x02) != 0;
 	else if (v & 0x02) {

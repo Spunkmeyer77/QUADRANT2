@@ -5,6 +5,7 @@
 // automated; in the big window the script takes the mouse itself and moves those controls.
 //
 // From quadrant2~:  state n | roms f d | lcd <256 rows> | glass <64> | leds a b meter on | note s
+//                   mark first last (the characters of the value the wheel changes, or -1 -1)
 //                   libclear | libitem id name category favourite | libdone | preset id name
 //                   saveas name | folder path
 // From the patch:   ctl <name> <value> | presets | step -1/1 | field text <typed text>
@@ -87,6 +88,7 @@ var ustate = -1, uroms = [0, 0], lcdRows = [], cg = [], uleds = [255, 255, 255, 
 var ctlv = { inputl: 3.33, inputr: 3.33, output: 5.45, program: 0, ontop: 1, linkin: 0 };
 var items = [], incoming = [], libOpen = 0, cat = "All", page = 0, query = "", current = { id: -1, name: "" };
 var panelPatcher = this.patcher; // also reached from handlers, where "this" is something else
+var mark = [-1, -1];
 var naming = 0, deleteUntil = 0, PER = 15, shown = [];
 var about = 0, sureUntil = 0, hits = [], drag = null, angle = 0, pressedKey = -1;
 
@@ -100,6 +102,7 @@ function anything() {
 	else if (m === "roms") uroms = a;
 	else if (m === "lcd") lcdRows = a;
 	else if (m === "glass") cg = a;
+	else if (m === "mark") mark = a;
 	else if (m === "leds") uleds = a;
 	else if (m === "note") { noteText = String(a[0]); noteUntil = now() + 2500; later(2600); }
 	else if (m === "presets") openLibrary(!libOpen);
@@ -245,18 +248,23 @@ function knob(k) {
 function drawLine() {
 	// the 32 characters as the display's own dots: the dark ones faintly, the lit ones over them
 	var x0 = LCD.x + 8, y0 = LCD.y + 7, p = 11.8, d = p / 6, i, r, b, v;
-	for (var pass = 0; pass < 2; pass++) {
+	function marked(i) { return i >= mark[0] && i <= mark[1]; }
+	if (mark[0] >= 0) { rgb(C.ink); rrect(x0 + mark[0] * p - 1.6, y0 - 2.6, (mark[1] - mark[0] + 1) * p + 1.4, 8 * d + 3.6, 1.5); }
+	// passes: unlit dots, lit dots, then the value being edited, dark on its lit block
+	for (var pass = 0; pass < 3; pass++) {
 		var any = false;
-		for (i = 0; i < 32; i++)
+		for (i = 0; i < 32; i++) {
+			if (marked(i) !== (pass === 2)) continue;
 			for (r = 0; r < 8; r++) {
 				v = lcdRows[i * 8 + r] || 0;
 				for (b = 0; b < 5; b++)
-					if ((((v >> (4 - b)) & 1) === 1) === (pass === 1)) {
+					if ((((v >> (4 - b)) & 1) === 1) === (pass > 0)) {
 						mgraphics.rectangle(x0 + i * p + b * d, y0 + r * d, d - 0.3, d - 0.3);
 						any = true;
 					}
 			}
-		rgb(pass === 1 ? C.ink : C.dim, pass === 1 ? 1 : 0.45);
+		}
+		rgb(pass === 0 ? C.dim : pass === 1 ? C.ink : C.glass, pass === 0 ? 0.45 : 1);
 		if (any) mgraphics.fill();
 	}
 }

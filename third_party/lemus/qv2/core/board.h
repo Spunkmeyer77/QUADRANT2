@@ -41,6 +41,7 @@ struct Hd44780 {
 	uint8_t cgram[64]{};
 	int addr = 0;
 	bool cgMode = false, incr = true, displayOn = false, twoLine = false;
+	int cursor = 0; // QUADRANT2: kept for the panel, see board.cpp
 	Hd44780();
 	void write(bool rs, uint8_t v);
 	void step(bool up);
