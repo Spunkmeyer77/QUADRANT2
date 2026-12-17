@@ -25,7 +25,7 @@ struct t_quad {
 	t_pxobject ob;
 	quad::Engine *engine;
 	quad::RomStore *store;
-	quad::Bytes *ram; // the Live set's state, as last loaded or saved
+	quad::Bytes *ram; // the Live set's memory, as last loaded or saved
 	quad::Library *library;
 	std::vector<std::string> *names;                  // the factory presets'
 	std::future<std::vector<std::string>> *nameScan;
@@ -37,7 +37,7 @@ struct t_quad {
 	t_clock *clock;
 	void *qelem;
 	double inL, inR, out;
-	long started, restored, pendingProgram, shownState, shownProgram, ticks;
+	long started, restored, pendingProgram, shownState, shownProgram, ticks, value;
 };
 
 static t_class *s_class = nullptr;
@@ -438,6 +438,13 @@ static void m_libfolder(t_quad *x) { defer_low(x, (method)doLibFolder, nullptr, 
 
 static void m_key(t_quad *x, long k) { x->engine->tapKey(int(k)); }
 static void m_wheel(t_quad *x, long d) { x->engine->turnWheel(int(d)); }
+// value <0-127>: the Value parameter. How far it moves is how far the wheel turns.
+static void m_value(t_quad *x, long v)
+{
+	if (x->value >= 0 && x->engine->state() == quad::Engine::kReady && v != x->value)
+		x->engine->turnWheel(int(v - x->value));
+	x->value = v;
+}
 static void m_push(t_quad *x) { x->engine->pushWheel(); }
 static void m_program(t_quad *x, long n)
 {
@@ -490,7 +497,7 @@ static void *quad_new(t_symbol *, long, t_atom *)
 	x->inL = x->inR = 3.33;
 	x->out = 5.45;
 	x->started = x->restored = x->ticks = 0;
-	x->pendingProgram = x->shownState = x->shownProgram = -1;
+	x->pendingProgram = x->shownState = x->shownProgram = x->value = -1;
 	x->qelem = qelem_new(x, (method)poll);
 	x->clock = clock_new(x, (method)tick);
 	clock_fdelay(x->clock, 100);
@@ -535,6 +542,7 @@ void ext_main(void *)
 	class_addmethod(c, (method)m_loadrom, "loadrom", 0);
 	class_addmethod(c, (method)m_key, "key", A_LONG, 0);
 	class_addmethod(c, (method)m_wheel, "wheel", A_LONG, 0);
+	class_addmethod(c, (method)m_value, "value", A_LONG, 0);
 	class_addmethod(c, (method)m_push, "push", 0);
 	class_addmethod(c, (method)m_program, "program", A_LONG, 0);
 	class_addmethod(c, (method)m_inputl, "inputl", A_FLOAT, 0);

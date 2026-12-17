@@ -64,17 +64,18 @@ public:
 	// ---- main thread ----
 	void setRoms(RomSet roms) { m_roms = std::move(roms); }
 	const RomSet &roms() const { return m_roms; }
-	// Starts the unit on a worker thread: from `state` (the RAM, then the dump of the program being
-	// edited), or as it left the factory when that is empty.
-	void boot(Bytes state);
+	// Starts the unit on a worker thread: from its RAM, which keeps the program being edited too, or
+	// as it left the factory when that is empty.
+	void boot(Bytes ram);
 	void waitForBoot();
 	State state() const { return !m_roms.complete() ? kNoRom : m_ready.load(std::memory_order_acquire) ? kReady : kBooting; }
 	void prepare(double rate);
 	Display display() const;
 
 	// Exchanges with the unit over its MIDI, one at a time; service() moves them on and is called
-	// often. capture() asks for the program being edited; loadDump() puts one there and reads it back.
-	// After an edit, and a moment without one, the state for the Live set comes by itself.
+	// often. capture() asks for the program being edited; loadDump() puts one there and
+	// watches the display say that the unit takes it.
+	// After an edit, and a moment without one, the RAM for the Live set comes by itself.
 	struct Event {
 		enum Kind { kNone, kState, kCaptured, kLoaded, kRefused, kFailed } kind = kNone;
 		Bytes data; // kState: for boot(); kCaptured: the dump
@@ -105,7 +106,7 @@ private:
 	};
 	enum SelectStep { kIdle, kGoProgram, kSettle, kCheck };
 
-	enum OpKind { kAuto, kCapture, kLoad };
+	enum OpKind { kCapture, kLoad };
 	struct Op {
 		OpKind kind;
 		Bytes dump;
@@ -120,6 +121,8 @@ private:
 	void stepPanel(double seconds);
 	void stepSelect(double seconds);
 	int shownPreset() const;
+	int shownPlace() const;
+	bool shownEdited() const { return (m_unit->board().lcd().cgram[0] & 1) != 0; } // the EDITED flag
 	void publish();
 
 	RomSet m_roms;
@@ -138,12 +141,13 @@ private:
 	double m_tapGap = 0, m_sinceDetent = 1, m_pushLeft = 0, m_sincePush = -1;
 	int m_wheel = 0;
 	SelectStep m_select = kIdle;
-	int m_target = -1;
-	double m_selectTime = 0, m_selectAge = 0;
+	int m_target = -1, m_seen = -1;
+	double m_selectTime = 0, m_selectAge = 0, m_offPage = 0;
 	std::vector<float> m_fIn[2], m_fOut[2];
 	std::vector<uint8_t> m_midiOut;
 	LinkStep m_link = kLinkFree;
 	double m_linkTime = 0;
+	bool m_linkTaken = false;
 	DumpReader m_reader;
 
 	// the exchange under way: begun by the main thread, done by the audio thread

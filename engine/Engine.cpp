@@ -16,9 +16,10 @@ const char *const kFirmwareName = "qv2_v201e.bin";
 const char *const kFontName = "hd44780_a00.bin";
 
 // The firmware scans its keys and takes one detent from a timer interrupt: how long a tap must
-// last, the pause between two, and the detents' spacing.
-constexpr double kTapSeconds = 0.08, kTapGapSeconds = 0.05, kDetentSeconds = 0.008, kPushSeconds = 0.15;
-constexpr double kSelectTimeout = 8.0;
+// last, the pause between two, and the detents' spacing: under about 12 ms the firmware takes them as
+// a fast spin and jumps several programs for each.
+constexpr double kTapSeconds = 0.08, kTapGapSeconds = 0.05, kDetentSeconds = 0.016, kPushSeconds = 0.15;
+constexpr double kSelectTimeout = 15.0;
 
 Bytes readFile(const fs::path &p)
 {
@@ -116,36 +117,6 @@ RomKind RomStore::import(const fs::path &file) const
 	return kind;
 }
 
-namespace {
-// The same on a unit no audio thread has yet: its edit buffer, or empty if it doesn't answer.
-Bytes askNow(qv2::Unit &u, const std::atomic<bool> &cancel)
-{
-	auto &b = u.board();
-	for (uint8_t v : dumpRequest())
-		b.midiIn(v);
-	DumpReader reader;
-	Bytes out;
-	for (int i = 0; i < 200 && !cancel; ++i) { // a second at most
-		u.runSilent(0.005);
-		out.clear();
-		b.takeMidiOut(out);
-		for (uint8_t v : out)
-			if (reader.push(v))
-				return reader.message;
-	}
-	return {};
-}
-
-void sendNow(qv2::Unit &u, const Bytes &dump)
-{
-	for (uint8_t v : dump)
-		u.board().midiIn(v);
-	for (int i = 0; i < 100 && u.board().midiInQueued() > 0; ++i)
-		u.runSilent(0.005);
-	u.runSilent(0.4);
-}
-} // namespace
-
 // ---- Boot ---------------------------------------------------------------------------------
 
 Engine::~Engine() { stopBoot(); }
@@ -164,7 +135,7 @@ void Engine::waitForBoot()
 		m_boot.join();
 }
 
-void Engine::boot(Bytes state)
+void Engine::boot(Bytes ram)
 {
 	stopBoot();
 	{
@@ -191,33 +162,21 @@ void Engine::boot(Bytes state)
 	m_linkBegin = m_linkDone = false;
 	m_ops.clear();
 	m_opActive = false;
-	const bool factory = state.size() < qv2::kRamSize;
-	Bytes edit;
-	if (!factory) {
-		std::memcpy(m_unit->board().ram().data(), state.data(), qv2::kRamSize);
-		edit.assign(state.begin() + long(qv2::kRamSize), state.end());
-	}
-	m_boot = std::thread([this, factory, edit] {
+	const bool factory = ram.size() != qv2::kRamSize;
+	if (!factory)
+		std::memcpy(m_unit->board().ram().data(), ram.data(), qv2::kRamSize);
+	m_boot = std::thread([this, factory] {
 		auto &u = *m_unit;
 		if (factory)
 			u.reinitialize();
 		else
 			u.powerOn(1.5);
-		const int preset = shownPreset();
-		bool replaced = false;
-		// the unit loads its stored program when it starts: put unstored edits back
-		if (isDump(edit) && !sameProgram(askNow(u, m_cancel), edit)) {
-			sendNow(u, toEditBuffer(edit));
-			replaced = true;
-		}
-		Bytes unused;
-		u.board().takeMidiOut(unused);
 		while (!m_cancel) {
 			const double rate = m_rate.load();
 			u.prepare(rate);
 			std::lock_guard<std::mutex> lock(m_audio);
 			if (rate == m_rate.load()) {
-				m_loaded = replaced ? -1 : preset;
+				m_loaded = shownEdited() ? -1 : shownPreset();
 				publish();
 				m_ready.store(true, std::memory_order_release);
 				break;
@@ -264,7 +223,7 @@ Engine::Event Engine::service()
 	if (!m_opActive) {
 		if (m_ops.empty() && m_edited.load() && m_sinceEdit.load() > 1.0) {
 			m_edited = false;
-			m_ops.push_back({kAuto, {}});
+			return {Event::kState, ram()};
 		}
 		if (m_ops.empty() || m_linkBegin.load() || m_linkDone.load())
 			return {};
@@ -293,17 +252,12 @@ Engine::Event Engine::service()
 	m_ops.pop_front();
 	m_opActive = false;
 	switch (op.kind) {
-	case kAuto:
-		e.kind = Event::kState;
-		e.data = ram();
-		e.data.insert(e.data.end(), got.begin(), got.end());
-		break;
 	case kCapture:
 		e.kind = got.empty() ? Event::kFailed : Event::kCaptured;
 		e.data = got;
 		break;
 	case kLoad:
-		e.kind = got.empty() ? Event::kFailed : sameProgram(got, op.dump) ? Event::kLoaded : Event::kRefused;
+		e.kind = late ? Event::kFailed : m_linkGot ? Event::kLoaded : Event::kRefused;
 		m_edited = true;
 		m_sinceEdit = 0;
 		break;
@@ -315,7 +269,7 @@ void Engine::finishLink(bool got)
 {
 	m_link = kLinkFree;
 	m_linkGot = got;
-	if (got)
+	if (got && m_linkOut.empty())
 		m_linkIn = m_reader.message;
 	m_linkDone.store(true, std::memory_order_release);
 }
@@ -333,15 +287,24 @@ void Engine::stepLink(double seconds)
 		m_linkTime = 0;
 		u.wake();
 		if (m_linkOut.empty()) {
-			m_link = kLinkSettle;
-			m_linkTime = 1;
+			m_reader.message.clear();
+			for (uint8_t v : dumpRequest())
+				b.midiIn(v);
+			m_link = kLinkAsk;
 		} else {
 			m_select = kIdle;
 			m_loaded = -1; // not a factory preset any more
 			for (uint8_t v : m_linkOut)
 				b.midiIn(v);
 			m_link = kLinkSend;
+			m_linkTaken = false;
 		}
+	}
+	// "LOADING MIDI PROGRAMS..." shows for about a quarter of a second when the unit takes a dump
+	if (m_link == kLinkSend || m_link == kLinkSettle) {
+		uint8_t line[qv2::kLcdColumns];
+		b.lcd().line(0, line);
+		m_linkTaken = m_linkTaken || std::memcmp(line, "LOADING MIDI", 12) == 0;
 	}
 	switch (m_link) {
 	case kLinkFree:
@@ -353,13 +316,8 @@ void Engine::stepLink(double seconds)
 		}
 		break;
 	case kLinkSettle:
-		if (m_linkTime > 0.4) {
-			m_reader.message.clear();
-			for (uint8_t v : dumpRequest())
-				b.midiIn(v);
-			m_link = kLinkAsk;
-			m_linkTime = 0;
-		}
+		if (m_linkTime > 0.5)
+			finishLink(m_linkTaken);
 		break;
 	case kLinkAsk:
 		for (uint8_t v : m_midiOut)
@@ -441,6 +399,21 @@ int Engine::shownPreset() const
 	return a >= 0 && a < 10 && b >= 0 && b < 10 ? a * 10 + b : -1;
 }
 
+// The wheel's place on the program page, or -1 while the number blinks out or on another page. The
+// wheel runs through the presets 00-99, then the user programs 0-00 to 0-99 and 1-00 to 1-99.
+int Engine::shownPlace() const
+{
+	const int preset = shownPreset();
+	if (preset >= 0)
+		return preset;
+	uint8_t line[qv2::kLcdColumns];
+	m_unit->board().lcd().line(0, line);
+	if (std::memcmp(line, "PROG: User ", 11) != 0 || line[12] != '-')
+		return -1;
+	const int bank = line[11] - '0', a = line[13] - '0', b = line[14] - '0';
+	return (bank == 0 || bank == 1) && a >= 0 && a < 10 && b >= 0 && b < 10 ? 100 + bank * 100 + a * 10 + b : -1;
+}
+
 void Engine::takeInputs()
 {
 	{
@@ -451,13 +424,15 @@ void Engine::takeInputs()
 	}
 	for (const auto &in : m_taken) {
 		if (in.kind == kSelect) {
-			if (m_select == kIdle && in.value == m_loaded.load())
+			if (m_select == kIdle && in.value == m_loaded.load() && !shownEdited())
 				continue;
 			m_target = in.value;
 			m_wheel = 0;
 			m_tapQueue.assign(1, qv2::Board::kKeyProgram);
 			m_select = kGoProgram;
 			m_selectTime = m_selectAge = 0;
+			m_seen = -1;
+			m_offPage = 0;
 		} else {
 			m_select = kIdle; // a hand on the panel wins
 			if (in.kind == kTap)
@@ -553,19 +528,31 @@ void Engine::stepSelect(double seconds)
 		}
 		break;
 	case kCheck: {
-		const int at = shownPreset();
-		if (at == m_target) {
+		// the display follows the wheel with a delay, and blinks: believe what stays for a moment
+		const int at = shownPlace();
+		uint8_t line[qv2::kLcdColumns];
+		m_unit->board().lcd().line(0, line);
+		if (std::memcmp(line, "PROG:", 5) != 0) {
+			// the unit takes no keys while it shows a MIDI message: PROGRAM again
+			if ((m_offPage += seconds) > 0.5) {
+				m_offPage = 0;
+				m_tapQueue.assign(1, qv2::Board::kKeyProgram);
+			}
+			m_selectTime = 0;
+		} else if (at < 0 || at != m_seen) {
+			m_seen = at;
+			m_selectTime = 0;
+		} else if (m_selectTime < 0.15) {
+			break;
+		} else if (at == m_target) {
 			m_pushLeft = kPushSeconds;
 			m_select = kIdle;
-		} else if (at >= 0) {
+		} else {
 			m_wheel = m_target - at;
-			m_select = kSettle;
-		} else if (m_selectTime > 0.6) { // a user program: on through the bank to the presets
-			m_wheel = 10;
-			m_select = kSettle;
-		}
-		if (m_select == kSettle)
 			m_sinceDetent = kDetentSeconds;
+			m_select = kSettle;
+			m_seen = -1;
+		}
 		break;
 	}
 	default:
@@ -614,6 +601,7 @@ void Engine::process(const double *inL, const double *inR, double *outL, double 
 		const bool busy = m_select != kIdle || m_wheel != 0 || m_pushLeft > 0;
 		stepSelect(t);
 		stepPanel(t);
+		stepLink(t);
 		if (busy) {
 			m_sinceEdit = 0;
 			u.wake();
@@ -631,7 +619,6 @@ void Engine::process(const double *inL, const double *inR, double *outL, double 
 		}
 	}
 	m_sinceEdit = m_sinceEdit.load() + n / rate;
-	stepLink(n / rate);
 	publish();
 }
 

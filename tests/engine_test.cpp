@@ -47,10 +47,10 @@ struct Asm {
 	}
 };
 
-constexpr int kDumpData = 306;
+constexpr int kDumpData = 306; // the service manual's count; firmware 2.01 sends 293
 
 // Shows "PROG: Preset NN" (and a name with NN in it), follows the wheel, notes a push at XRAM
-// 1234h, keeps an "edit buffer" at 2000h that is lost at power-on, and answers dumps and requests.
+// 1234h, keeps an "edit buffer" at 2000h (as the real one, across power-on), and answers dumps and requests.
 static Bytes fakeFirmware()
 {
 	Bytes r(0x20000, 0);
@@ -64,8 +64,6 @@ static Bytes fakeFirmware()
 	a.e({0x75, 0x81, 0x60});                                     // SP
 	a.e({0x75, 0x89, 0x26, 0x75, 0x8d, 0xff, 0x75, 0x8b, 0xff}); // timer 0 counts T0, timer 1: 31250 baud
 	a.e({0xd2, 0x8c, 0xd2, 0x8e, 0x75, 0x98, 0x50, 0x7e, 0x00, 0x7f, 0x00, 0x7c, 0x00, 0x7d, 0x00});
-	a.e({0x90, 0x20, 0x00, 0x79, 0x02, 0x78, 0x32, 0xe4});       // the edit buffer, cleared
-	a.label("clear"); a.e({0xf0, 0xa3}); a.rel({0xd8}, "clear"); a.rel({0xd9}, "clear");
 	a.e({0x90, 0x80, 0x04, 0x74, 0x0c, 0xf0, 0x74, 0x06, 0xf0}); // display on
 	a.label("draw");
 	a.e({0x90, 0x80, 0x04, 0x74, 0x80, 0xf0, 0x90, 0x80, 0x05});
@@ -87,7 +85,12 @@ static Bytes fakeFirmware()
 	a.rel({0xb4, 0xf0}, "notstart"); a.e({0x7d, 0x00}); a.abs(0x02, "loop");
 	a.label("notstart"); a.rel({0xb4, 0xf7}, "data");
 	a.rel({0xbc, 0x03}, "noanswer"); a.abs(0x12, "answer");
-	a.label("noanswer"); a.e({0x7c, 0x00}); a.abs(0x02, "loop");
+	a.label("noanswer"); a.rel({0xbc, 0x02}, "nothing");
+	a.e({0x90, 0x80, 0x04, 0x74, 0x80, 0xf0, 0x90, 0x80, 0x05});
+	put("LOADING MIDI");
+	a.e({0x7c, 0x00, 0x79, 100, 0x78, 0x00});                    // shown for 50 ms
+	a.label("show"); a.rel({0xd8}, "show"); a.rel({0xd9}, "show"); a.abs(0x02, "draw");
+	a.label("nothing"); a.e({0x7c, 0x00}); a.abs(0x02, "loop");
 	a.label("data"); a.e({0x0d});
 	a.rel({0xbd, 0x05}, "n5"); a.e({0xfc}); a.abs(0x02, "loop"); // the fifth byte: the opcode
 	a.label("n5"); a.rel({0xbd, 0x06}, "n6"); a.e({0x7a, 0x20, 0x7b, 0x00}); a.abs(0x02, "loop");
@@ -233,11 +236,11 @@ int main(int argc, char **argv)
 		check(text(e).rfind("PROG: Preset 01", 0) == 0, "two down");
 		for (int target : {57, 99, 4}) {
 			e.selectProgram(target);
-			run(e, 3.5, 44100);
+			run(e, 4.5, 44100);
 			check(e.loadedProgram() == target && e.ram()[0x1234 + 0x8000] + e.ram()[0x1234] == target, ("picks and loads preset " + std::to_string(target)).c_str());
 		}
 		auto ev = wait(e, 44100);
-		check(ev.kind == Engine::Event::kState && ev.data.size() == 0x10000 + size_t(kDumpData) + 8, "an edit offers the state for the Live set, the program being edited with it");
+		check(ev.kind == Engine::Event::kState && ev.data.size() == 0x10000, "an edit offers the memory for the Live set");
 		check(wait(e, 44100, 2).kind == Engine::Event::kNone, "once");
 
 		const Bytes hall = makeDump("Big Hall", {1, 4}, 3);
@@ -261,7 +264,7 @@ int main(int argc, char **argv)
 		ev = wait(f, 48000);
 		check(ev.kind == Engine::Event::kCaptured && sameProgram(ev.data, hall), "and the unstored edits with it");
 		f.selectProgram(9);
-		run(f, 3.5, 48000);
+		run(f, 4.5, 48000);
 		check(f.loadedProgram() == 9, "then a factory preset");
 		for (int k = 0; k < 16; ++k)
 			f.tapKey(k);
@@ -339,6 +342,91 @@ int main(int argc, char **argv)
 				check(ev.kind == Engine::Event::kLoaded, "and takes it back");
 				std::printf("      %s\n", text(e).c_str());
 			}
+			// an unstored edit: a detent on a parameter page, then a set saved and loaded
+			e.tapKey(qv2::Board::kKeyParameter);
+			run(e, 0.5, 44100);
+			e.turnWheel(5);
+			run(e, 1.5, 44100);
+			std::printf("      %s\n", text(e).c_str());
+			const std::string page = text(e);
+			const auto kept = wait(e, 44100);
+			check(kept.kind == Engine::Event::kState && text(e) == page, "saving leaves the display alone");
+			e.capture();
+			const auto before = wait(e, 44100);
+			Engine g;
+			g.setRoms(e.roms());
+			g.boot(kept.data);
+			g.waitForBoot();
+			g.capture();
+			const auto after = wait(g, 48000);
+			check(sameProgram(before.data, after.data) && !sameProgram(before.data, got.data), "the edit is there when the set loads again");
+			// the sound itself: a burst of noise and its tail, before saving, after loading, on reopening
+			auto tail = [](Engine &u) {
+				run(u, 6, 48000);
+				std::vector<double> l(480), r(480), dB;
+				uint32_t s = 7;
+				for (int b = 0; b < 200; ++b) {
+					double sum = 0;
+					for (int i = 0; i < 480; ++i) {
+						s = s * 1664525u + 1013904223u;
+						l[size_t(i)] = r[size_t(i)] = b < 10 ? ((s >> 8) / 8388608.0 - 1) * 0.3 : 0;
+					}
+					u.process(l.data(), r.data(), l.data(), r.data(), 480);
+					for (double v : l)
+						sum += v * v;
+					if (b % 10 == 0)
+						dB.push_back(0);
+					dB.back() += sum;
+				}
+				for (double &v : dB)
+					v = 10 * std::log10(v / 4800 + 1e-12);
+				return dB;
+			};
+			auto apart = [](const std::vector<double> &a, const std::vector<double> &b) {
+				double m = 0;
+				for (size_t i = 0; i < a.size(); ++i)
+					m = std::max(m, std::abs(a[i] - b[i]));
+				return m;
+			};
+			{
+				Engine u;
+				u.setRoms(e.roms());
+				u.boot({});
+				u.waitForBoot();
+				const auto hall = tail(u);
+				u.capture();
+				const auto dump = wait(u, 48000);
+				u.selectProgram(77);
+				run(u, 5, 48000);
+				const auto kick = tail(u);
+				u.loadDump(dump.data);
+				run(u, 2, 48000);
+				for (int i = 0; i < 100; ++i) { run(u, 0.02, 48000); u.service(); }
+				const auto loaded = tail(u);
+				Engine again;
+				again.setRoms(e.roms());
+				again.boot(u.ram());
+				again.waitForBoot();
+				const auto reopened = tail(again);
+				std::printf("      other preset %.1f dB apart, loaded %.2f, reopened %.2f\n", apart(hall, kick), apart(hall, loaded), apart(hall, reopened));
+				check(apart(hall, kick) > 10 && apart(hall, loaded) < 1 && apart(hall, reopened) < 1, "a preset sounds the same loaded, and when the set opens again");
+			}
+			int wrong = 0;
+			for (int i = 0; i < 24; ++i) { // all over the list, from whatever page, right after a save too
+				const int target = (i * 37 + 5) % 100;
+				if (i % 3 == 0)
+					e.tapKey(i % 16);
+				if (i % 5 == 0)
+					e.capture();
+				for (int k = 0; k < 20; ++k) { run(e, 0.02, 44100); e.service(); }
+				e.selectProgram(target);
+				for (int k = 0; k < 350; ++k) { run(e, 0.02, 44100); e.service(); }
+				if (e.loadedProgram() != target) {
+					++wrong;
+					std::printf("      %d: %s %d\n", target, text(e).c_str(), e.loadedProgram());
+				}
+			}
+			check(wrong == 0, "24 presets picked from every kind of page");
 			const std::atomic<bool> no{false};
 			const auto names = factoryNames(e.roms().firmware, no);
 			std::printf("      names: %s, %s ... %s\n", names[0].c_str(), names[1].c_str(), names[99].c_str());
@@ -350,6 +438,7 @@ int main(int argc, char **argv)
 			f.boot(e.ram());
 			f.waitForBoot();
 			run(f, 0.5, 44100);
+			std::printf("      %s e=%d f=%d\n", text(f).c_str(), e.loadedProgram(), f.loadedProgram());
 			check(f.loadedProgram() == 41, "a saved set comes back on its program");
 		}
 	}

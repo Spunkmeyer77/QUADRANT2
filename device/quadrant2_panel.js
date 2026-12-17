@@ -7,7 +7,7 @@
 // From quadrant2~:  state n | roms f d | lcd <256 rows> | glass <64> | leds a b meter on | note s
 //                   libclear | libitem id name category favourite | libdone | preset id name
 //                   saveas name | folder path
-// From the patch:   ctl <name> <value> | step -1/1 | field text <typed text>
+// From the patch:   ctl <name> <value> | presets | step -1/1 | field text <typed text>
 // Outlet 0, to quadrant2~:  key n | wheel n | push | loadrom | factory | refresh
 //                   libopen | libload id | libfav id | libdelete id | libcapture | libsave name
 //                   libimport | libfolder        (ids: 0-99 factory, 1000 and up the library)
@@ -101,7 +101,9 @@ function anything() {
 	else if (m === "glass") cg = a;
 	else if (m === "leds") uleds = a;
 	else if (m === "note") { noteText = String(a[0]); noteUntil = now() + 2500; later(2600); }
+	else if (m === "presets") openLibrary(!libOpen);
 	else if (m === "ctl" && a.length > 1) {
+		if (a[0] === "value" && ctlv.value !== undefined) angle += (a[1] - ctlv.value) * 0.26;
 		ctlv[a[0]] = a[1];
 		if (a[0] === "program" && state2()) current = { id: Number(a[1]), name: "" };
 	}
@@ -298,17 +300,22 @@ function drawGlass() {
 			if (bit(c0, 5)) { rgb(C.ink); tri(x0 + bw / 2 - 3, top - 4, x0 + bw / 2 + 3, top - 4, x0 + bw / 2, top - 0.8); }
 			if (bit(c0, 3)) { rgb(C.ink); tri(x0 - 3.2, ym - 2, x0 - 3.2, ym + 2, x0 - 0.6, ym); }
 			// routes over and under the block, and its outputs to the buses
-			seg(bit(c0, 6) || bit(c0 + 1, 6), x0 - 4.5, yT, x1 + 2.5, yT);
-			seg(bit(c0, 1) || bit(c0 + 1, 0), x0 - 4.5, yB, x1 + 2.5, yB);
+			// (the buses are dashes all along, as on the real glass; a route fills the joins)
+			seg(bit(c0 + 1, 7), x0 - 1, yT, x1 + 1, yT);
+			seg(bit(c0, 0), x0 - 1, yB, x1 + 1, yB);
+			seg(bit(c0, 6) || bit(c0 + 1, 6), x0 - 3, yT, x0 - 1, yT);
+			seg(bit(c0, 1) || bit(c0 + 1, 0), x0 - 3, yB, x0 - 1, yB);
+			seg(bit(c0 + 2, 7), x1 + 1, yT, x1 + 2.5, yT);
+			seg(bit(c0 + 2, 0), x1 + 1, yB, x1 + 2.5, yB);
 			seg(bit(c0 + 2, 6), x1, ym - 5, x1 + 2.5, ym - 5); seg(bit(c0 + 2, 6), x1 + 2.5, ym - 5, x1 + 2.5, yT);
 			seg(bit(c0 + 2, 1), x1, ym + 5, x1 + 2.5, ym + 5); seg(bit(c0 + 2, 1), x1 + 2.5, ym + 5, x1 + 2.5, yB);
-			seg(bit(c0 + 2, 6) || bit(cgx, 6) || bit(cgx, 5), x1 + 2.5, yT, xd, yT);
-			seg(bit(c0 + 2, 1) || bit(cgx, 1) || bit(cgx, 2), x1 + 2.5, yB, xd, yB);
+			seg(bit(cgx, 7), x1 + 2.5, yT, nx - 3, yT);
+			seg(bit(cgx, 0), x1 + 2.5, yB, nx - 3, yB);
 			seg(bit(cgx, 5) && k < 7, xd, yT, xd, ym);
 			seg(bit(cgx, 2) && k < 7, xd, yB, xd, ym);
 		} else {
-			seg(bit(6, 6), x1, ym - 4, x1 + 3, ym - 4); seg(bit(6, 6), x1 + 3, ym - 4, x1 + 3, yT); seg(bit(6, 6), x1 + 3, yT, xd, yT);
-			seg(bit(6, 1), x1, ym + 5, x1 + 3, ym + 5); seg(bit(6, 1), x1 + 3, ym + 5, x1 + 3, yB); seg(bit(6, 1), x1 + 3, yB, xd, yB);
+			seg(bit(6, 6), x1, ym - 4, x1 + 3, ym - 4); seg(bit(6, 6), x1 + 3, ym - 4, x1 + 3, yT); seg(bit(6, 7), x1 + 3, yT, nx - 3, yT);
+			seg(bit(6, 1), x1, ym + 5, x1 + 3, ym + 5); seg(bit(6, 1), x1 + 3, ym + 5, x1 + 3, yB); seg(bit(6, 0), x1 + 3, yB, nx - 3, yB);
 			seg(bit(6, 2), xd, yB, xd, ym);
 		}
 		if (k < 7) {
@@ -494,7 +501,7 @@ function paint() {
 		if (BIG) (function (n) { hit(kx, ky, KW, KH, function () { tap(n); }); })(i);
 	}
 
-	rgb(C.txt); text("VALUE", WHEEL.x, 33, 8);
+	button(WHEEL.x - 24, 24.5, 48, 14, "VALUE", 7.5, false);
 	rgb(C.line); oval(WHEEL.x, WHEEL.y, WHEEL.r);
 	rgb(C.knob); oval(WHEEL.x, WHEEL.y, WHEEL.r - 1.5);
 	var dx = WHEEL.x + Math.sin(angle) * 20, dy = WHEEL.y - Math.cos(angle) * 20;

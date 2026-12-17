@@ -236,10 +236,35 @@ for k, (name, d, x) in enumerate([("Previous Preset", -1, 602), ("Next Preset", 
     p.wire(b, 0, m, 0)
     p.wire(m, 0, panel, 0)
 
+# PRESETS and DETACH, to be mapped like the rest.
+for k, (name, pres) in enumerate([("Open Presets", (622, 57, 50, 16)), ("Detach Window", (602, 143, 52, 20))]):
+    b = live("live.text", (1320, 220 + k * 60, 46, 20), pres, name, name.split()[0], 2, 2, ["", ""],
+             dict(NO_BUTTON, mode=0, text="", texton=""), parameter_enum=["off", "on"])
+    if k == 0:
+        m = p.msg("presets", 1320, 245)
+        p.wire(b, 0, m, 0)
+        p.wire(m, 0, panel, 0)
+    else:
+        p.wire(b, 0, again, 0)
+        p.wire(b, 0, opened, 0)
+
+# The wheel as a parameter, under the word VALUE: a mapped knob turns the wheel as far as it moves.
+val = live("live.numbox", (480, 140, 48, 14), (528, 24.5, 48, 14), "Value", "Value", 1, 2, ["", "float"],
+           {c: CLEAR for c in ("activebgcolor", "bgcolor", "textcolor", "activetextcolor", "tricolor", "tricolor2", "bordercolor",
+                               "focusbordercolor", "activeslidercolor", "slidercolor", "activetricolor", "activetricolor2")},
+           parameter_mmin=0.0, parameter_mmax=127.0, parameter_initial_enable=1, parameter_initial=[64], parameter_unitstyle=0)
+for k, text_ in enumerate(("value", "ctl value")):
+    m = p.obj("prepend " + text_, 700, 380 + 30 * k)
+    p.wire(val, 0, m, 0)
+    p.wire(m, 0, eng if k == 0 else panel, 0)
+    if k:
+        p.wire(m, 0, big, 0)
+p.wire(trig, 1, val, 0)
+
 # ---- Push: what its eight encoders show -------------------------------------------------------
 
-banks = {"0": {"index": 0, "name": "Main", "parameters": ["Program", "Input L", "Input R", "Output", "Previous Preset", "Next Preset", "Key Bypass", "Key Program"]},
-         "1": {"index": 1, "name": "Edit", "parameters": ["Value Down", "Value Up", "Enter", "Key Block Left", "Key Block Right", "Key Page Left", "Key Page Right", "Key Param"]}}
+banks = {"0": {"index": 0, "name": "Main", "parameters": ["Program", "Input L", "Input R", "Output", "Value", "Enter", "Previous Preset", "Next Preset"]},
+         "1": {"index": 1, "name": "Edit", "parameters": ["Value", "Enter", "Key Block Left", "Key Block Right", "Key Page Left", "Key Page Right", "Key Param", "Key Mix"]}}
 
 patcher = {"patcher": p.patcher((100, 100, 1500, 750), W, openrect=[0.0, 0.0, 0.0, float(H)],
                                 description="QUADRANT2 multi-effects. Transistor Labs.",

@@ -1,4 +1,4 @@
-// The unit's state (its 64 KB battery-backed RAM, then the program being edited) as a short list of integers, for a pattr in the Live set.
+// The unit's 64 KB battery-backed RAM as a short list of integers, for a pattr in the Live set.
 // LZSS over the bytes, then three bytes to an integer (24 bits: exact even if a host passes the
 // numbers through 32-bit floats). List: magic, version, compressed size, checksum, size, data...
 #pragma once
