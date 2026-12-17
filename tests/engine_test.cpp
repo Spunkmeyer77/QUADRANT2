@@ -2,10 +2,13 @@
 // shows "PROG: Preset NN", follows the wheel and notes a push in its RAM. With the real files:
 //   engine_test FOLDER_WITH_THE_ROMS   also boots firmware 2.01 and picks programs on it.
 #include "Engine.h"
+#include "Library.h"
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
+#include <map>
 #include <string>
 
 using namespace quad;
@@ -16,6 +19,38 @@ static void check(bool ok, const char *what)
 	fails += !ok;
 }
 
+// A two-pass 8051 assembler, as far as the stand-in needs one.
+struct Asm {
+	Bytes &r;
+	size_t at;
+	std::map<std::string, size_t> labels;
+	struct Fix { size_t at; std::string to; bool rel; };
+	std::vector<Fix> fixes;
+	void e(std::initializer_list<int> c) { for (int v : c) r[at++] = uint8_t(v); }
+	void label(const char *l) { labels[l] = at; }
+	void rel(std::initializer_list<int> c, const char *to) { e(c); fixes.push_back({at, to, true}); e({0}); }
+	void abs(int op, const char *to) { e({op}); fixes.push_back({at, to, false}); e({0, 0}); } // 02 LJMP, 12 LCALL
+	void done()
+	{
+		for (const auto &f : fixes) {
+			const size_t t = labels.at(f.to);
+			if (f.rel) {
+				const long d = long(t) - long(f.at) - 1;
+				if (d < -128 || d > 127)
+					std::abort();
+				r[f.at] = uint8_t(d);
+			} else {
+				r[f.at] = uint8_t(t >> 8);
+				r[f.at + 1] = uint8_t(t);
+			}
+		}
+	}
+};
+
+constexpr int kDumpData = 306;
+
+// Shows "PROG: Preset NN" (and a name with NN in it), follows the wheel, notes a push at XRAM
+// 1234h, keeps an "edit buffer" at 2000h that is lost at power-on, and answers dumps and requests.
 static Bytes fakeFirmware()
 {
 	Bytes r(0x20000, 0);
@@ -24,23 +59,75 @@ static Bytes fakeFirmware()
 	}
 	const std::string banner = "QUADRAVERB 2"; // what checkRom looks for
 	std::copy(banner.begin(), banner.end(), r.begin() + 0x800);
-	size_t at = 0x100;
-	auto e = [&](std::initializer_list<int> c) { for (int v : c) r[at++] = uint8_t(v); };
-	auto put = [&](const char *s) { for (; *s; ++s) e({0x74, *s, 0xf0}); };
-	e({0x75, 0x89, 0x06, 0xd2, 0x8c, 0x7e, 0x00, 0x7f, 0x00});              // timer 0 counts T0
-	e({0x90, 0x80, 0x04, 0x74, 0x0c, 0xf0, 0x74, 0x06, 0xf0});              // display on
-	const size_t draw = at;
-	e({0x90, 0x80, 0x04, 0x74, 0x80, 0xf0, 0x90, 0x80, 0x05});              // home, then data
+	Asm a{r, 0x100, {}, {}};
+	auto put = [&](const char *s) { for (; *s; ++s) a.e({0x74, *s, 0xf0}); };
+	a.e({0x75, 0x81, 0x60});                                     // SP
+	a.e({0x75, 0x89, 0x26, 0x75, 0x8d, 0xff, 0x75, 0x8b, 0xff}); // timer 0 counts T0, timer 1: 31250 baud
+	a.e({0xd2, 0x8c, 0xd2, 0x8e, 0x75, 0x98, 0x50, 0x7e, 0x00, 0x7f, 0x00, 0x7c, 0x00, 0x7d, 0x00});
+	a.e({0x90, 0x20, 0x00, 0x79, 0x02, 0x78, 0x32, 0xe4});       // the edit buffer, cleared
+	a.label("clear"); a.e({0xf0, 0xa3}); a.rel({0xd8}, "clear"); a.rel({0xd9}, "clear");
+	a.e({0x90, 0x80, 0x04, 0x74, 0x0c, 0xf0, 0x74, 0x06, 0xf0}); // display on
+	a.label("draw");
+	a.e({0x90, 0x80, 0x04, 0x74, 0x80, 0xf0, 0x90, 0x80, 0x05});
 	put("PROG: Preset ");
-	e({0xef, 0x75, 0xf0, 0x0a, 0x84, 0x24, 0x30, 0xf0, 0xe5, 0xf0, 0x24, 0x30, 0xf0}); // R7 in decimal
-	put(" \"Stand-in    \"");
-	const size_t loop = at;
-	e({0xe5, 0x8a, 0xc3, 0x9e, 0x60, 18});                                   // TL0 - R6, JZ idle
-	e({0x0e, 0x20, 0x94, 9, 0x0f, 0xbf, 100, 2, 0x7f, 0x00, 0x02, int(draw >> 8), int(draw & 255)}); // up
-	e({0x1f, 0x02, int(draw >> 8), int(draw & 255), 0x00});                  // down
-	e({0x20, 0xb5, int(256 + long(loop) - long(at) - 3)});                   // idle: JB P3.5, loop
-	e({0x90, 0x12, 0x34, 0xef, 0xf0, 0x80, int(256 + long(loop) - long(at) - 7)}); // pushed: note R7
+	a.abs(0x12, "number");
+	put(" \"Stand-in ");
+	a.abs(0x12, "number");
+	put("   \"");
+	a.label("loop");
+	a.rel({0x20, 0x98}, "rx");                                   // JB RI
+	a.e({0xe5, 0x8a, 0xc3, 0x9e}); a.rel({0x60}, "still");       // TL0 - R6
+	a.e({0x0e}); a.rel({0x20, 0x94}, "down");
+	a.e({0x0f, 0xbf, 100, 2, 0x7f, 0x00}); a.abs(0x02, "draw");
+	a.label("down"); a.e({0x1f}); a.abs(0x02, "draw");
+	a.label("still"); a.rel({0x20, 0xb5}, "loop");               // JB P3.5
+	a.e({0x90, 0x12, 0x34, 0xef, 0xf0}); a.rel({0x80}, "loop");
+	a.label("rx");
+	a.e({0xe5, 0x99, 0xc2, 0x98});                               // A = SBUF
+	a.rel({0xb4, 0xf0}, "notstart"); a.e({0x7d, 0x00}); a.abs(0x02, "loop");
+	a.label("notstart"); a.rel({0xb4, 0xf7}, "data");
+	a.rel({0xbc, 0x03}, "noanswer"); a.abs(0x12, "answer");
+	a.label("noanswer"); a.e({0x7c, 0x00}); a.abs(0x02, "loop");
+	a.label("data"); a.e({0x0d});
+	a.rel({0xbd, 0x05}, "n5"); a.e({0xfc}); a.abs(0x02, "loop"); // the fifth byte: the opcode
+	a.label("n5"); a.rel({0xbd, 0x06}, "n6"); a.e({0x7a, 0x20, 0x7b, 0x00}); a.abs(0x02, "loop");
+	a.label("n6"); a.rel({0xbc, 0x02}, "ignored");
+	a.e({0x8a, 0x83, 0x8b, 0x82, 0xf0, 0xa3, 0xaa, 0x83, 0xab, 0x82});
+	a.label("ignored"); a.e({0xbd, 0x01, 0x00});
+	a.e({0xbd, 0x07, 0x00}); a.rel({0x40}, "early"); a.e({0x7d, 0x07});
+	a.label("early"); a.abs(0x02, "loop");
+	a.label("answer");
+	for (int v : {0xf0, 0x00, 0x00, 0x0e, 0x0f, 0x02, 0x64}) { a.e({0x74, v}); a.abs(0x12, "tx"); }
+	a.e({0x90, 0x20, 0x00, 0x79, 0x02, 0x78, 0x32});
+	a.label("more"); a.e({0xe0, 0xa3}); a.abs(0x12, "tx"); a.rel({0xd8}, "more"); a.rel({0xd9}, "more");
+	a.e({0x74, 0xf7}); a.abs(0x12, "tx"); a.e({0x22});
+	a.label("tx"); a.e({0xf5, 0x99}); a.label("wait"); a.rel({0x30, 0x99}, "wait"); a.e({0xc2, 0x99, 0x22});
+	a.label("number");                                           // R7 in decimal
+	a.e({0xef, 0x75, 0xf0, 0x0a, 0x84, 0x24, 0x30, 0xf0, 0xe5, 0xf0, 0x24, 0x30, 0xf0, 0x22});
+	a.done();
 	return r;
+}
+
+// A program's dump: its name, its blocks' types, the rest from `seed`.
+static Bytes makeDump(const std::string &name, std::initializer_list<int> types, int seed)
+{
+	Bytes p(kProgramBytes);
+	for (size_t i = 0; i < p.size(); ++i)
+		p[i] = uint8_t(seed * 31 + int(i) * 7);
+	for (size_t i = 0; i < 14; ++i)
+		p[i] = i < name.size() ? uint8_t(name[i]) : ' ';
+	for (size_t i = 14; i < 22; ++i)
+		p[i] = 0;
+	size_t k = 14;
+	for (int t : types)
+		p[k++] = uint8_t(t << 5 | 3);
+	Bytes m = {0xf0, 0, 0, 0x0e, 0x0f, 0x02, kEditBuffer};
+	m.resize(kDumpHeader + size_t(kDumpData), 0);
+	for (size_t b = 0; b < p.size() * 8; ++b)
+		if ((p[b / 8] >> (7 - b % 8)) & 1)
+			m[kDumpHeader + b / 7] = uint8_t(m[kDumpHeader + b / 7] | 1 << (6 - b % 7));
+	m.push_back(0xf7);
+	return m;
 }
 
 static Bytes fakeFont()
@@ -75,11 +162,23 @@ static double run(Engine &e, double seconds, double rate, double level = 0)
 	return peak;
 }
 
+// Runs the audio until the engine reports something.
+static Engine::Event wait(Engine &e, double rate, double seconds = 6)
+{
+	for (double t = 0; t < seconds; t += 0.02) {
+		run(e, 0.02, rate);
+		const auto ev = e.service();
+		if (ev.kind != Engine::Event::kNone)
+			return ev;
+	}
+	return {};
+}
+
 int main(int argc, char **argv)
 {
 	// the state list
 	{
-		Bytes ram(0x10000);
+		Bytes ram(0x10000 + 314);
 		uint32_t s = 1;
 		for (size_t i = 0; i < ram.size(); ++i) {
 			s = s * 1664525u + 1013904223u;
@@ -87,17 +186,17 @@ int main(int argc, char **argv)
 		}
 		auto v = encodeState(ram);
 		Bytes back;
-		check(decodeState(v, ram.size(), back) && back == ram, "the memory survives the state list");
+		check(decodeState(v, back) && back == ram, "the memory survives the state list");
 		bool fits = true;
 		for (long x : v)
 			fits = fits && x >= 0 && x < (1 << 24);
 		check(fits, "every number fits 24 bits");
 		v[100] ^= 5;
-		check(!decodeState(v, ram.size(), back), "a damaged state is refused");
-		check(!decodeState({0}, ram.size(), back), "an empty state is refused");
+		check(!decodeState(v, back), "a damaged state is refused");
+		check(!decodeState({0}, back), "an empty state is refused");
 		for (auto &b : ram) { s = s * 1664525u + 1013904223u; b = uint8_t(s >> 24); }
 		v = encodeState(ram);
-		check(decodeState(v, ram.size(), back) && back == ram && v.size() < 32767, "the worst case fits a Max list");
+		check(decodeState(v, back) && back == ram && v.size() < 32767, "the worst case fits a Max list");
 	}
 
 	// ROM files
@@ -137,19 +236,72 @@ int main(int argc, char **argv)
 			run(e, 3.5, 44100);
 			check(e.loadedProgram() == target && e.ram()[0x1234 + 0x8000] + e.ram()[0x1234] == target, ("picks and loads preset " + std::to_string(target)).c_str());
 		}
-		Bytes ram;
-		check(e.takeEditedRam(ram) && ram.size() == 0x10000, "an edit offers the memory for saving");
-		check(!e.takeEditedRam(ram), "once");
+		auto ev = wait(e, 44100);
+		check(ev.kind == Engine::Event::kState && ev.data.size() == 0x10000 + size_t(kDumpData) + 8, "an edit offers the state for the Live set, the program being edited with it");
+		check(wait(e, 44100, 2).kind == Engine::Event::kNone, "once");
+
+		const Bytes hall = makeDump("Big Hall", {1, 4}, 3);
+		check(isDump(hall) && programName(hall) == "Big Hall" && programCategory(hall) == std::string("Reverb"), "a program's name and kind are read from its dump");
+		e.loadDump(hall);
+		check(wait(e, 44100).kind == Engine::Event::kLoaded, "a preset goes into the edit buffer");
+		check(e.loadedProgram() == -1, "and is no factory preset");
+		e.capture();
+		ev = wait(e, 44100);
+		check(ev.kind == Engine::Event::kCaptured && sameProgram(ev.data, hall), "what is being edited can be saved");
+		ev = wait(e, 44100);
+		check(ev.kind == Engine::Event::kState, "the loaded preset offers the state too");
+		const Bytes ram = ev.data;
 		check(std::isfinite(run(e, 1, 44100, 0.5)), "the output stays finite");
 		Engine f;
 		f.setRoms(store.load());
 		f.boot(ram);
 		f.waitForBoot();
 		check(f.ram()[0x1234 + 0x8000] + f.ram()[0x1234] == 4, "a saved memory comes back");
+		f.capture();
+		ev = wait(f, 48000);
+		check(ev.kind == Engine::Event::kCaptured && sameProgram(ev.data, hall), "and the unstored edits with it");
+		f.selectProgram(9);
+		run(f, 3.5, 48000);
+		check(f.loadedProgram() == 9, "then a factory preset");
 		for (int k = 0; k < 16; ++k)
 			f.tapKey(k);
 		check(std::isfinite(run(f, 3, 96000, 0.5)), "every key, at another rate");
 		f.boot({});
+	}
+
+	// the library
+	{
+		const auto root = tmp / "lib";
+		Library lib(root);
+		lib.scan();
+		check(lib.presets().empty(), "an empty library");
+		const Bytes hall = makeDump("Big Hall", {1, 4}, 3), echo = makeDump("Echo/Pitch", {3, 2}, 4);
+		check(lib.save(hall, "") == 0 && lib.presets()[0].name == "Big Hall" && lib.presets()[0].category == "Reverb", "saves under the program's own name and kind");
+		lib.save(hall, "");
+		check(lib.presets().size() == 2 && lib.presets()[1].name == "Big Hall 2", "never over another");
+		const int at = lib.save(echo, "My: caf\xc3\xa9");
+		check(at == 2 && lib.presets()[2].name == "My- caf\xc3\xa9" && lib.presets()[2].category == "Multi", "under a name of your own");
+		lib.toggleFavourite(2);
+		lib.toggleFactoryFavourite(7);
+		Library other(root); // another copy of the device
+		other.scan();
+		check(other.presets().size() == 3 && other.presets()[2].favourite && other.factoryFavourite(7), "another copy finds the presets and the favourites");
+		check(sameProgram(other.read(2), echo), "and the sound");
+		Bytes bank;
+		for (int i = 0; i < 3; ++i) {
+			Bytes d = makeDump("Bank " + std::to_string(i), {3}, i);
+			d[6] = uint8_t(i);
+			bank.insert(bank.end(), d.begin(), d.end());
+		}
+		save(tmp / "from" / "bank.syx", bank);
+		check(other.importFile(tmp / "from" / "bank.syx") == 3 && other.presets().size() == 6, "a bank of programs comes in");
+		check(other.importFile(tmp / "from" / "wrong.bin") == 0, "a wrong file doesn't");
+		check(other.remove(0) && other.presets().size() == 5 && std::filesystem::exists(root / "Deleted Presets"), "a deleted one is kept aside");
+		const std::atomic<bool> no{false};
+		const auto names = factoryNames(store.load().firmware, no);
+		check(names.size() == 100 && names[0] == "Stand-in 00" && names[57] == "Stand-in 57", "the factory presets' names come off the display");
+		other.keepFactoryNames(names);
+		check(lib.factoryNames() == names, "and are kept");
 	}
 
 	if (argc > 1) {
@@ -171,8 +323,26 @@ int main(int argc, char **argv)
 				std::printf("      %s\n", text(e).c_str());
 				check(e.loadedProgram() == target, ("picks preset " + std::to_string(target)).c_str());
 			}
-			const auto ram = e.ram();
-			std::printf("      state: %zu numbers\n", encodeState(ram).size());
+			for (auto ev = wait(e, 44100); ev.kind != Engine::Event::kNone; ev = wait(e, 44100, 2))
+				std::printf("      state: %zu numbers\n", encodeState(ev.data).size());
+			e.capture();
+			const auto got = wait(e, 44100);
+			check(got.kind == Engine::Event::kCaptured, "the firmware gives its edit buffer");
+			if (got.kind == Engine::Event::kCaptured) {
+				std::printf("      \"%s\", %s\n", programName(got.data).c_str(), programCategory(got.data));
+				e.selectProgram(50);
+				run(e, 5, 44100);
+				e.loadDump(got.data);
+				auto ev = wait(e, 44100);
+				while (ev.kind == Engine::Event::kState)
+					ev = wait(e, 44100);
+				check(ev.kind == Engine::Event::kLoaded, "and takes it back");
+				std::printf("      %s\n", text(e).c_str());
+			}
+			const std::atomic<bool> no{false};
+			const auto names = factoryNames(e.roms().firmware, no);
+			std::printf("      names: %s, %s ... %s\n", names[0].c_str(), names[1].c_str(), names[99].c_str());
+			check(std::count(names.begin(), names.end(), std::string()) == 0, "all 100 names are read");
 			Engine f;
 			f.setRoms(e.roms());
 			e.selectProgram(41);

@@ -5,8 +5,12 @@
 // automated; in the big window the script takes the mouse itself and moves those controls.
 //
 // From quadrant2~:  state n | roms f d | lcd <256 rows> | glass <64> | leds a b meter on | note s
-// From the patch:   ctl <name> <value>
+//                   libclear | libitem id name category favourite | libdone | preset id name
+//                   saveas name | folder path
+// From the patch:   ctl <name> <value> | step -1/1 | field text <typed text>
 // Outlet 0, to quadrant2~:  key n | wheel n | push | loadrom | factory | refresh
+//                   libopen | libload id | libfav id | libdelete id | libcapture | libsave name
+//                   libimport | libfolder        (ids: 0-99 factory, 1000 and up the library)
 // Outlet 1, to the patch:   open | set <inputl|inputr|output|program|ontop> <value>
 
 autowatch = 1;
@@ -30,6 +34,31 @@ var C = {
 	glass: [6, 21, 30], ink: [143, 220, 255], dim: [24, 52, 68], knob: [58, 66, 77], clip: [255, 120, 60]
 };
 
+// ---- The Transistor Labs logo, written here by tools/make_logo.py --------------------------
+
+// LOGO {
+var LOGO_W = 6.0780; // times its height
+var LOGO_FILL = [
+	[[0.172,0.3486,0.4174,0.3486,0.4174,0.4106,0.328,0.4106,0.328,0.6468,0.2615,0.6468,0.2615,0.4106,0.172,0.4106]],
+	[[0.4472,0.3486,0.5803,0.3486,0.6141,0.3518,0.642,0.361,0.664,0.3759,0.6798,0.3959,0.6894,0.4206,0.6927,0.4495,0.6908,0.4704,0.6854,0.4891,0.6766,0.5057,0.6648,0.52,0.6502,0.5319,0.633,0.5413,0.6995,0.6468,0.6239,0.6468,0.5642,0.5528,0.5138,0.5528,0.5138,0.6468,0.4472,0.6468],[0.5138,0.4106,0.5138,0.4931,0.5757,0.4931,0.5915,0.4918,0.6047,0.488,0.615,0.4819,0.6224,0.4738,0.6269,0.4637,0.6284,0.4518,0.6269,0.4392,0.6224,0.4289,0.615,0.4209,0.6047,0.4151,0.5915,0.4117,0.5757,0.4106]],
+	[[1.0092,0.3037,1.3321,0.3037,1.3321,0.3844,1.2147,0.3844,1.2147,0.6963,1.1266,0.6963,1.1266,0.3844,1.0092,0.3844]],
+	[[1.3725,0.3037,1.5486,0.3037,1.5926,0.3078,1.6291,0.32,1.6578,0.3394,1.6786,0.3656,1.6912,0.398,1.6954,0.4358,1.693,0.4639,1.6859,0.4892,1.6743,0.5115,1.6584,0.5304,1.6385,0.5456,1.6147,0.5569,1.7064,0.6963,1.6037,0.6963,1.5229,0.5716,1.4606,0.5716,1.4606,0.6963,1.3725,0.6963],[1.4606,0.3844,1.4606,0.4945,1.5413,0.4945,1.5615,0.493,1.578,0.4884,1.5908,0.4807,1.6,0.47,1.6055,0.4563,1.6073,0.4394,1.6055,0.4226,1.6,0.4089,1.5908,0.3982,1.578,0.3905,1.5615,0.3859,1.5413,0.3844]],
+	[[1.8752,0.3,1.956,0.3,2.1211,0.6963,2.0294,0.6963,1.9927,0.6083,1.8349,0.6083,1.7982,0.6963,1.7101,0.6963],[1.8642,0.5312,1.9633,0.5312,1.9156,0.4138]],
+	[[2.1505,0.3037,2.2349,0.3037,2.4073,0.5422,2.4073,0.3037,2.4917,0.3037,2.4917,0.6963,2.4183,0.6963,2.2385,0.4505,2.2385,0.6963,2.1505,0.6963]],
+	[[2.8294,0.3477,2.7817,0.4101,2.7636,0.3985,2.746,0.3892,2.7289,0.3821,2.7121,0.3772,2.6954,0.3743,2.6789,0.3734,2.6639,0.3746,2.6519,0.3779,2.6427,0.383,2.6362,0.3897,2.6324,0.3976,2.6312,0.4064,2.6331,0.4181,2.6391,0.4279,2.6495,0.4362,2.6649,0.4437,2.6856,0.4507,2.7119,0.4578,2.7507,0.4698,2.7827,0.4843,2.8078,0.5018,2.8258,0.523,2.8367,0.5485,2.8404,0.5789,2.8356,0.6149,2.8219,0.6455,2.8,0.6702,2.7708,0.6884,2.735,0.6998,2.6936,0.7037,2.6628,0.7019,2.633,0.6965,2.6046,0.6876,2.578,0.6754,2.5538,0.6599,2.5321,0.6413,2.5835,0.5789,2.6019,0.5926,2.6203,0.6043,2.639,0.6138,2.658,0.6208,2.6774,0.6251,2.6972,0.6266,2.7141,0.6254,2.7278,0.622,2.7385,0.6165,2.7462,0.6092,2.7508,0.6003,2.7523,0.5899,2.7507,0.5797,2.7455,0.571,2.7362,0.5633,2.7224,0.5562,2.7034,0.5493,2.6789,0.5422,2.6398,0.5307,2.6071,0.5173,2.5812,0.5009,2.5623,0.4802,2.5507,0.454,2.5468,0.4211,2.5512,0.3864,2.5641,0.3561,2.5844,0.3312,2.6115,0.3124,2.6445,0.3005,2.6826,0.2963,2.711,0.2978,2.7378,0.3023,2.7628,0.3096,2.7864,0.3197,2.8085,0.3324,2.8294,0.3477]],
+	[[2.8917,0.3037,2.9798,0.3037,2.9798,0.6963,2.8917,0.6963]],
+	[[3.3174,0.3477,3.2697,0.4101,3.2517,0.3985,3.2341,0.3892,3.217,0.3821,3.2001,0.3772,3.1835,0.3743,3.167,0.3734,3.152,0.3746,3.1399,0.3779,3.1307,0.383,3.1243,0.3897,3.1205,0.3976,3.1193,0.4064,3.1212,0.4181,3.1271,0.4279,3.1376,0.4362,3.153,0.4437,3.1736,0.4507,3.2,0.4578,3.2388,0.4698,3.2708,0.4843,3.2959,0.5018,3.3139,0.523,3.3248,0.5485,3.3284,0.5789,3.3237,0.6149,3.31,0.6455,3.2881,0.6702,3.2589,0.6884,3.2231,0.6998,3.1817,0.7037,3.1508,0.7019,3.121,0.6965,3.0927,0.6876,3.0661,0.6754,3.0418,0.6599,3.0202,0.6413,3.0716,0.5789,3.0899,0.5926,3.1084,0.6043,3.1271,0.6138,3.146,0.6208,3.1654,0.6251,3.1853,0.6266,3.2021,0.6254,3.2159,0.622,3.2266,0.6165,3.2343,0.6092,3.2388,0.6003,3.2404,0.5899,3.2388,0.5797,3.2336,0.571,3.2243,0.5633,3.2105,0.5562,3.1915,0.5493,3.167,0.5422,3.1279,0.5307,3.0952,0.5173,3.0693,0.5009,3.0504,0.4802,3.0388,0.454,3.0349,0.4211,3.0393,0.3864,3.0521,0.3561,3.0725,0.3312,3.0996,0.3124,3.1326,0.3005,3.1706,0.2963,3.1991,0.2978,3.2258,0.3023,3.2509,0.3096,3.2745,0.3197,3.2966,0.3324,3.3174,0.3477]],
+	[[3.3431,0.3037,3.6661,0.3037,3.6661,0.3844,3.5486,0.3844,3.5486,0.6963,3.4606,0.6963,3.4606,0.3844,3.3431,0.3844]],
+	[[3.8752,0.2963,3.9312,0.3034,3.9807,0.3234,4.022,0.3546,4.0536,0.3953,4.0737,0.4437,4.0807,0.4982,4.0737,0.5542,4.0536,0.6036,4.022,0.645,3.9807,0.6765,3.9312,0.6966,3.8752,0.7037,3.8192,0.6966,3.7698,0.6766,3.7284,0.6454,3.6969,0.6047,3.6768,0.5563,3.6697,0.5018,3.6768,0.4458,3.6969,0.3964,3.7284,0.355,3.7698,0.3235,3.8192,0.3034,3.8752,0.2963],[3.8752,0.3771,3.8436,0.3812,3.8154,0.3931,3.7917,0.4119,3.7736,0.4369,3.7619,0.4671,3.7578,0.5018,3.7619,0.5337,3.7736,0.5626,3.7917,0.5872,3.8154,0.6062,3.8436,0.6186,3.8752,0.6229,3.9069,0.6188,3.935,0.607,3.9587,0.5885,3.9769,0.5642,3.9885,0.535,3.9927,0.5018,3.9885,0.4671,3.9769,0.4369,3.9587,0.4119,3.935,0.3931,3.9069,0.3812,3.8752,0.3771]],
+	[[4.1321,0.3037,4.3083,0.3037,4.3523,0.3078,4.3887,0.32,4.4174,0.3394,4.4382,0.3656,4.4508,0.398,4.455,0.4358,4.4526,0.4639,4.4455,0.4892,4.4339,0.5115,4.4181,0.5304,4.3981,0.5456,4.3743,0.5569,4.4661,0.6963,4.3633,0.6963,4.2826,0.5716,4.2202,0.5716,4.2202,0.6963,4.1321,0.6963],[4.2202,0.3844,4.2202,0.4945,4.3009,0.4945,4.3211,0.493,4.3376,0.4884,4.3505,0.4807,4.3596,0.47,4.3651,0.4563,4.367,0.4394,4.3651,0.4226,4.3596,0.4089,4.3505,0.3982,4.3376,0.3905,4.3211,0.3859,4.3009,0.3844]],
+	[[4.6459,0.3037,4.7339,0.3037,4.7339,0.6156,4.9211,0.6156,4.9211,0.6963,4.6459,0.6963]],
+	[[5.0936,0.3,5.1743,0.3,5.3394,0.6963,5.2477,0.6963,5.211,0.6083,5.0532,0.6083,5.0165,0.6963,4.9284,0.6963],[5.0826,0.5312,5.1817,0.5312,5.1339,0.4138]],
+	[[5.3725,0.3037,5.5523,0.3037,5.5883,0.3069,5.6189,0.3164,5.6436,0.3317,5.6618,0.3521,5.6732,0.3771,5.6771,0.4064,5.6756,0.4239,5.6711,0.4396,5.6638,0.4537,5.6537,0.4662,5.641,0.4774,5.6257,0.4872,5.648,0.4976,5.6669,0.5104,5.6821,0.5257,5.6934,0.5434,5.7004,0.5636,5.7028,0.5862,5.6983,0.6186,5.6851,0.6458,5.6638,0.6674,5.6348,0.6833,5.5987,0.693,5.556,0.6963,5.3725,0.6963],[5.4569,0.3807,5.4569,0.4578,5.5339,0.4578,5.551,0.4569,5.5655,0.454,5.5771,0.4491,5.5856,0.442,5.5909,0.4327,5.5927,0.4211,5.5911,0.4092,5.5865,0.3992,5.5789,0.3913,5.5682,0.3855,5.5544,0.3819,5.5376,0.3807],[5.4569,0.5312,5.4569,0.6193,5.556,0.6193,5.5743,0.618,5.5891,0.6144,5.6005,0.6083,5.6084,0.5997,5.6131,0.5887,5.6147,0.5752,5.6129,0.5618,5.6075,0.5508,5.5986,0.5422,5.5864,0.5361,5.5709,0.5324,5.5523,0.5312]],
+	[[6.0183,0.3477,5.9706,0.4101,5.9526,0.3985,5.935,0.3892,5.9179,0.3821,5.9011,0.3772,5.8844,0.3743,5.8679,0.3734,5.8529,0.3746,5.8408,0.3779,5.8317,0.383,5.8252,0.3897,5.8214,0.3976,5.8202,0.4064,5.8221,0.4181,5.8281,0.4279,5.8385,0.4362,5.8539,0.4437,5.8745,0.4507,5.9009,0.4578,5.9397,0.4698,5.9717,0.4843,5.9968,0.5018,6.0148,0.523,6.0257,0.5485,6.0294,0.5789,6.0246,0.6149,6.0109,0.6455,5.989,0.6702,5.9598,0.6884,5.924,0.6998,5.8826,0.7037,5.8517,0.7019,5.822,0.6965,5.7936,0.6876,5.767,0.6754,5.7427,0.6599,5.7211,0.6413,5.7725,0.5789,5.7908,0.5926,5.8093,0.6043,5.828,0.6138,5.847,0.6208,5.8663,0.6251,5.8862,0.6266,5.9031,0.6254,5.9168,0.622,5.9275,0.6165,5.9352,0.6092,5.9398,0.6003,5.9413,0.5899,5.9397,0.5797,5.9345,0.571,5.9252,0.5633,5.9114,0.5562,5.8924,0.5493,5.8679,0.5422,5.8288,0.5307,5.7961,0.5173,5.7702,0.5009,5.7513,0.4802,5.7397,0.454,5.7358,0.4211,5.7402,0.3864,5.753,0.3561,5.7734,0.3312,5.8005,0.3124,5.8335,0.3005,5.8716,0.2963,5.9,0.2978,5.9267,0.3023,5.9518,0.3096,5.9754,0.3197,5.9975,0.3324,6.0183,0.3477]]
+];
+var LOGO_LINE = [[0.0367, [[0.4358,0.0413,0.833,0.2706,0.833,0.7294,0.4358,0.9587,0.0385,0.7294,0.0385,0.2706]]]];
+// } LOGO
+
 // ---- Layout (tools/make_device.py places the live.* controls by the same numbers) ----------
 
 var LCD = { x: 108, y: 25, w: 394, h: 77 };
@@ -44,16 +73,20 @@ var KEYS = [
 var KNOBS = [
 	{ name: "inputl", label: "INPUT L", x: 30, y: 54, r: 16, init: 3.33 },
 	{ name: "inputr", label: "INPUT R", x: 76, y: 54, r: 16, init: 3.33 },
-	{ name: "output", label: "OUTPUT", x: 647, y: 98, r: 20, init: 5.45 }
+	{ name: "output", label: "OUTPUT", x: 647, y: 106, r: 18, init: 5.45 }
 ];
 var WHEEL = { x: 552, y: 80, r: 37 };
 var VKEYS = [["-", 512, 22], ["ENTER", 536, 32], ["+", 570, 22]], VY = 137;
+var PBAR = { x: 602, y: 57, w: 90, h: 16 };
 var MENU = { x: 602, y: 36, w: 90, h: 16 }, OPEN = { x: 602, y: 143, w: 52, h: 20 }, TOP = { x: 657, y: 143, w: 35, h: 20 };
 
 // ---- State ---------------------------------------------------------------------------------
 
 var ustate = -1, uroms = [0, 0], lcdRows = [], cg = [], uleds = [255, 255, 255, 0], noteText = "", noteUntil = 0;
 var ctlv = { inputl: 3.33, inputr: 3.33, output: 5.45, program: 0, ontop: 1 };
+var items = [], incoming = [], libOpen = 0, cat = "All", page = 0, query = "", current = { id: -1, name: "" };
+var panelPatcher = this.patcher; // also reached from handlers, where "this" is something else
+var naming = 0, deleteUntil = 0, PER = 15, shown = [];
 var about = 0, sureUntil = 0, hits = [], drag = null, angle = 0, pressedKey = -1;
 
 function now() { return new Date().getTime(); }
@@ -68,9 +101,87 @@ function anything() {
 	else if (m === "glass") cg = a;
 	else if (m === "leds") uleds = a;
 	else if (m === "note") { noteText = String(a[0]); noteUntil = now() + 2500; later(2600); }
-	else if (m === "ctl" && a.length > 1) ctlv[a[0]] = a[1];
+	else if (m === "ctl" && a.length > 1) {
+		ctlv[a[0]] = a[1];
+		if (a[0] === "program" && state2()) current = { id: Number(a[1]), name: "" };
+	}
+	else if (m === "libclear") incoming = [];
+	else if (m === "libitem") incoming.push({ id: a[0], name: String(a[1]), cat: String(a[2]), fav: a[3] });
+	else if (m === "libdone") { items = incoming; clampPage(); }
+	else if (m === "preset") { current = { id: a[0], name: String(a[1]) }; }
+	else if (m === "saveas") { if (naming) { naming = 2; field(true, String(a[0])); } else return; }
+	else if (m === "folder") { if (!libOpen) return; max.launchbrowser("file://" + encodeURI(String(a[0]))); }
+	else if (m === "step") { step(a[0]); return; }
+	else if (m === "field") { typed(a.slice(1).join(" ")); }
 	else return; // program and the rest are for the patch
 	redraw();
+}
+
+function state2() { return ustate === 2; }
+
+// ---- The preset library --------------------------------------------------------------------
+
+function categories() {
+	var base = ["All", "Favourites", "Factory"], more = [], i, c;
+	for (i = 0; i < items.length; i++) {
+		c = items[i].cat;
+		if (base.indexOf(c) < 0 && more.indexOf(c) < 0) more.push(c);
+	}
+	more.sort();
+	return base.concat(more);
+}
+function matching() {
+	var q = query.toLowerCase(), out = [];
+	for (var i = 0; i < items.length; i++) {
+		var t = items[i];
+		if (cat === "Favourites" ? !t.fav : cat !== "All" && t.cat !== cat) continue;
+		if (q && t.name.toLowerCase().indexOf(q) < 0) continue;
+		out.push(t);
+	}
+	return out;
+}
+function pages() { return Math.max(1, Math.ceil(matching().length / PER)); }
+function clampPage() { if (page >= pages()) page = pages() - 1; }
+function load(t) { current = { id: t.id, name: t.name }; outlet(0, "libload", t.id); }
+function step(d) { // previous or next in the list as it is filtered now
+	var l = matching(), at = -1;
+	if (!l.length) return;
+	for (var i = 0; i < l.length; i++) if (l[i].id === current.id) at = i;
+	at = at < 0 ? (d > 0 ? 0 : l.length - 1) : (at + d + l.length) % l.length;
+	page = Math.floor(at / PER);
+	load(l[at]);
+	redraw();
+}
+function field(show, t) {
+	var f = panelPatcher ? panelPatcher.getnamed("q2field") : null;
+	if (!f) return;
+	if (show) {
+		var x = OX + (LCD.x + 66) * Z, y = OY + (LCD.y + 3.5) * Z;
+		f.setboxattr("presentation_rect", [x, y, 120 * Z, 13 * Z]);
+		f.setboxattr("patching_rect", [x, y, 120 * Z, 13 * Z]);
+		f.setboxattr("fontsize", 7.5 * Z);
+		if (t !== undefined) f.message("set", t);
+	}
+	f.setboxattr("hidden", show ? 0 : 1);
+}
+field.local = 1;
+function typed(t) {
+	if (naming === 2) {
+		naming = 0;
+		field(true, query);
+		outlet(0, "libsave", t === "" ? "Untitled" : t);
+	} else { query = t; page = 0; }
+}
+function confirmName() { // the field answers with what is typed in it
+	var f = panelPatcher ? panelPatcher.getnamed("q2field") : null;
+	if (naming === 2 && f) f.message("bang");
+}
+function openLibrary(yes) {
+	libOpen = yes && ustate === 2 ? 1 : 0;
+	naming = 0;
+	about = 0;
+	field(libOpen === 1, query);
+	if (libOpen) outlet(0, "libopen");
 }
 
 // Glass bit, column 0-39 and row 0-7 (Lemus, machines/qv2/docs/firmware.md, "The glass").
@@ -232,7 +343,7 @@ function drawAbout() {
 	rgb(C.bg); rrect(x + 1.2, y + 1.2, LCD.w - 2.4, LCD.h - 2.4, 3);
 	rgb(C.txt); text("QUADRANT2", x + 12, y + 14, 14, "l");
 	rgb(C.on); text("v" + VERSION, x + 104, y + 15, 9, "l");
-	rgb(C.sub); text("by Transistor Labs", x + 142, y + 15, 8.5, "l");
+	drawLogo(x + LCD.w - 118, y + 5, 17.5, C.txt);
 	rgb(C.txt); text(EMAIL, x + 12, y + 30, 8, "l", true);
 	rgb(C.on); text(STORE, x + 142, y + 30, 8, "l");
 	hit(x + 140, y + 23, 140, 14, function () { max.launchbrowser(STORE); });
@@ -251,6 +362,90 @@ function drawAbout() {
 	hit(x + LCD.w - 60, y + 59, 48, 14, function () { about = 0; });
 }
 
+function clip(t, size, w) {
+	mgraphics.select_font_face("Arial Bold");
+	mgraphics.set_font_size(size);
+	if (mgraphics.text_measure(t)[0] <= w) return t;
+	while (t.length > 1 && mgraphics.text_measure(t + "...")[0] > w) t = t.substr(0, t.length - 1);
+	return t + "...";
+}
+function star(x, y, r, on) {
+	for (var i = 0; i < 10; i++) {
+		var a = i * Math.PI / 5, k = i % 2 ? r * 0.45 : r;
+		if (i) mgraphics.line_to(x + k * Math.sin(a), y - k * Math.cos(a)); else mgraphics.move_to(x, y - r);
+	}
+	mgraphics.close_path();
+	if (on) { rgb(C.on); mgraphics.fill(); } else { rgb(C.line); mgraphics.set_line_width(0.7); mgraphics.stroke(); }
+}
+
+function drawLibrary() {
+	var x = LCD.x, y = LCD.y, i, l = matching(), cats = categories(), n = pages();
+	function b(bx, w, label, on, act) { button(bx, y + 3.5, w, 13, label, 6.3, on); hit(bx, y + 3.5, w, 13, act); }
+	// the top row: the typing field (a textedit lies there), then the actions
+	rgb(C.sub); text(naming ? "NAME" : "SEARCH", x + 61, y + 10, 7, "r");
+	rgb(C.line); rrect(x + 65, y + 2.5, 122, 15, 2);
+	rgb(C.bg); rrect(x + 66, y + 3.5, 120, 13, 1.5);
+	if (naming) {
+		b(x + 192, 42, "SAVE", true, confirmName);
+		b(x + 237, 42, "CANCEL", false, function () { naming = 0; field(true, query); });
+	} else {
+		b(x + 192, 34, "SAVE", false, function () { naming = 1; outlet(0, "libcapture"); });
+		b(x + 229, 40, "IMPORT", false, function () { outlet(0, "libimport"); });
+		b(x + 272, 40, "FOLDER", false, function () { outlet(0, "libfolder"); });
+		var sure = now() < deleteUntil, mine = current.id >= 1000;
+		if (mine) b(x + 315, 40, sure ? "SURE?" : "DELETE", sure, function () {
+			if (now() < deleteUntil) { deleteUntil = 0; outlet(0, "libdelete", current.id); current = { id: -1, name: "" }; }
+			else { deleteUntil = now() + 3000; later(3100); }
+		});
+	}
+	b(x + LCD.w - 18, 14, "X", false, function () { openLibrary(false); });
+	// the categories, in two columns when there are many
+	var two = cats.length > 5, cw = two ? 45 : 60;
+	for (i = 0; i < cats.length && i < 10; i++) (function (c, k) {
+		var bx = x + 5 + Math.floor(k / 5) * (cw + 1), by = y + 20 + (k % 5) * 11;
+		if (c === cat) { rgb(C.on); rrect(bx, by, cw, 10.4, 1.5); }
+		rgb(c === cat ? C.onink : C.txt); text(clip(c, two ? 6.2 : 7, cw - 4), bx + 3, by + 5.2, two ? 6.2 : 7, "l");
+		hit(bx, by, cw, 11, function () { cat = c; page = 0; });
+	})(cats[i], i);
+	// the presets: three columns of five
+	var lx = x + (two ? 100 : 70), w = (x + LCD.w - 16 - lx) / 3;
+	if (!l.length) { rgb(C.sub); text(query ? "Nothing found" : cat === "Favourites" ? "Click a star to add favourites" : "Click SAVE to keep the current sound", lx + w * 1.5, y + 46, 8, "c", true); }
+	for (i = 0; i < PER && page * PER + i < l.length; i++) (function (t, k) {
+		var bx = lx + Math.floor(k / 5) * w, by = y + 20 + (k % 5) * 11, on = t.id === current.id;
+		if (on) { rgb(C.dim); rrect(bx, by, w - 2, 10.4, 1.5); }
+		star(bx + 6, by + 5.4, 3.2, t.fav);
+		rgb(on ? C.ink : C.txt); text(clip(t.name, 7.2, w - 18), bx + 12.5, by + 5.2, 7.2, "l");
+		hit(bx + 11, by, w - 13, 11, function () { load(t); });
+		hit(bx, by, 11, 11, function () { outlet(0, "libfav", t.id); });
+	})(l[page * PER + i], i);
+	// the pages
+	var px = x + LCD.w - 9;
+	rgb(page > 0 ? C.txt : C.line); tri(px - 4, y + 30, px + 4, y + 30, px, y + 24);
+	rgb(page < n - 1 ? C.txt : C.line); tri(px - 4, y + 65, px + 4, y + 65, px, y + 71);
+	rgb(C.sub); text(String(page + 1), px, y + 42, 6.5); text("/" + n, px, y + 52, 6.5);
+	hit(px - 8, y + 20, 16, 16, function () { if (page > 0) page--; });
+	hit(px - 8, y + 59, 16, 16, function () { if (page < pages() - 1) page++; });
+}
+
+function drawLogo(x, y, h, c) {
+	function path(p) {
+		for (var i = 0; i < p.length; i += 2)
+			if (i) mgraphics.line_to(x + p[i] * h, y + p[i + 1] * h); else mgraphics.move_to(x + p[0] * h, y + p[1] * h);
+		mgraphics.close_path();
+	}
+	var i, j;
+	rgb(c);
+	for (i = 0; i < LOGO_FILL.length; i++) {
+		for (j = 0; j < LOGO_FILL[i].length; j++) path(LOGO_FILL[i][j]);
+		mgraphics.fill();
+	}
+	for (i = 0; i < LOGO_LINE.length; i++) {
+		mgraphics.set_line_width(LOGO_LINE[i][0] * h);
+		for (j = 0; j < LOGO_LINE[i][1].length; j++) path(LOGO_LINE[i][1][j]);
+		mgraphics.stroke();
+	}
+}
+
 function paint() {
 	var i, j;
 	hits = [];
@@ -260,8 +455,9 @@ function paint() {
 	mgraphics.scale(Z, Z);
 
 	rgb(C.txt); text("QUADRANT2", 8, 12, 13, "l");
-	hit(4, 2, 180, 19, function () { about = about ? 0 : 1; });
-	rgb(C.sub); text("Transistor Labs", 100, 13, 8.5, "l");
+	hit(4, 2, 204, 19, function () { var a = about ? 0 : 1; openLibrary(false); about = a; });
+	drawLogo(104, 3.5, 17, C.txt);
+	rgb(C.sub);
 	text("ticcoross.gumroad.com", 660, 12, 8, "r", true);
 	hit(560, 2, 102, 19, function () { max.launchbrowser(STORE); });
 	rgb(C.txt); text("v" + VERSION, 692, 12, 8.5, "r");
@@ -283,6 +479,7 @@ function paint() {
 	rgb(C.edge); rrect(LCD.x, LCD.y, LCD.w, LCD.h, 4);
 	rgb(C.glass); rrect(LCD.x + 1, LCD.y + 1, LCD.w - 2, LCD.h - 2, 3);
 	if (about) drawAbout();
+	else if (libOpen && ustate !== 0) drawLibrary();
 	else if (ustate === 2) { drawLine(); drawGlass(); }
 	else if (ustate === 0) drawRoms();
 	else { rgb(C.ink); text("Starting...", LCD.x + LCD.w / 2, LCD.y + LCD.h / 2, 11); }
@@ -308,7 +505,16 @@ function paint() {
 	}
 
 	rgb(C.txt); text("PROGRAM", MENU.x, 30, 8, "l");
+	// the library: previous, open, next (mappable buttons lie over the arrows in the device)
+	button(PBAR.x, PBAR.y, 18, PBAR.h, " ", 7, false);
+	button(PBAR.x + 72, PBAR.y, 18, PBAR.h, " ", 7, false);
+	rgb(C.txt); tri(PBAR.x + 6, PBAR.y + 8, PBAR.x + 11.5, PBAR.y + 4.5, PBAR.x + 11.5, PBAR.y + 11.5);
+	tri(PBAR.x + 84, PBAR.y + 8, PBAR.x + 78.5, PBAR.y + 4.5, PBAR.x + 78.5, PBAR.y + 11.5);
+	button(PBAR.x + 20, PBAR.y, 50, PBAR.h, "PRESETS", 7.5, libOpen === 1);
+	hit(PBAR.x + 20, PBAR.y, 50, PBAR.h, function () { openLibrary(!libOpen); });
 	if (BIG) {
+		hit(PBAR.x, PBAR.y, 18, PBAR.h, function () { step(-1); });
+		hit(PBAR.x + 72, PBAR.y, 18, PBAR.h, function () { step(1); });
 		button(MENU.x, MENU.y, 20, MENU.h, "-", 11, false);
 		button(MENU.x + 70, MENU.y, 20, MENU.h, "+", 11, false);
 		rgb(C.txt); text("P" + (ctlv.program < 10 ? "0" : "") + ctlv.program, MENU.x + 45, MENU.y + 8, 10);
@@ -332,13 +538,14 @@ function fit(w, h) {
 	OY = Math.max(0, (h - H * Z) / 2);
 }
 function follow() {
-	var wind = this.patcher ? this.patcher.wind : null;
+	var wind = panelPatcher ? panelPatcher.wind : null;
 	if (!wind || !wind.visible) return;
 	var s = wind.size;
 	if (!s || s[0] < 50 || s[1] < 20 || (s[0] === winW && s[1] === winH)) return;
 	fit(s[0], s[1]);
 	this.box.setboxattr("patching_rect", [0, 0, winW, winH]);
 	this.box.setboxattr("presentation_rect", [0, 0, winW, winH]);
+	if (libOpen) field(true);
 	redraw();
 }
 follow.local = 1;

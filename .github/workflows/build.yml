@@ -23,6 +23,7 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: '[ -z "$TAG" ] || [ "$TAG" = "v$(cat VERSION)" ]'
       - run: cmake -S . -B build-tests -DQUAD_TESTS=ON -DCMAKE_BUILD_TYPE=Release && cmake --build build-tests -j && ./build-tests/engine_test
+      - run: node tests/panel_test.js
 
   macos:
     needs: tests
@@ -74,7 +75,7 @@ jobs:
           cp device/quadrant2_panel.js LICENSE "$D/"
           (cd "$D" && unzip -q ../../art/mac/mxo.zip)
           cp "art/win/quadrant2~.mxe64" "$D/"
-          cp docs/*.pdf dist/ 2>/dev/null || true
+          cp docs/*.pdf dist/ && cp "docs/QUADRANT2 User Manual.pdf" "$D/"
           (cd dist && zip -qr "QUADRANT2-$V.zip" QUADRANT2)
       - uses: actions/upload-artifact@v4
         with: { name: QUADRANT2, path: dist, retention-days: 7 }

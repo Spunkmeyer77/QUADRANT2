@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -115,6 +116,36 @@ RomKind RomStore::import(const fs::path &file) const
 	return kind;
 }
 
+namespace {
+// The same on a unit no audio thread has yet: its edit buffer, or empty if it doesn't answer.
+Bytes askNow(qv2::Unit &u, const std::atomic<bool> &cancel)
+{
+	auto &b = u.board();
+	for (uint8_t v : dumpRequest())
+		b.midiIn(v);
+	DumpReader reader;
+	Bytes out;
+	for (int i = 0; i < 200 && !cancel; ++i) { // a second at most
+		u.runSilent(0.005);
+		out.clear();
+		b.takeMidiOut(out);
+		for (uint8_t v : out)
+			if (reader.push(v))
+				return reader.message;
+	}
+	return {};
+}
+
+void sendNow(qv2::Unit &u, const Bytes &dump)
+{
+	for (uint8_t v : dump)
+		u.board().midiIn(v);
+	for (int i = 0; i < 100 && u.board().midiInQueued() > 0; ++i)
+		u.runSilent(0.005);
+	u.runSilent(0.4);
+}
+} // namespace
+
 // ---- Boot ---------------------------------------------------------------------------------
 
 Engine::~Engine() { stopBoot(); }
@@ -133,7 +164,7 @@ void Engine::waitForBoot()
 		m_boot.join();
 }
 
-void Engine::boot(Bytes ram)
+void Engine::boot(Bytes state)
 {
 	stopBoot();
 	{
@@ -156,21 +187,37 @@ void Engine::boot(Bytes ram)
 	m_edited = false;
 	m_loaded = -1;
 	m_unit = std::make_unique<qv2::Unit>(m_roms.firmware);
-	const bool factory = ram.size() != qv2::kRamSize;
-	if (!factory)
-		std::memcpy(m_unit->board().ram().data(), ram.data(), qv2::kRamSize);
-	m_boot = std::thread([this, factory] {
+	m_link = kLinkFree;
+	m_linkBegin = m_linkDone = false;
+	m_ops.clear();
+	m_opActive = false;
+	const bool factory = state.size() < qv2::kRamSize;
+	Bytes edit;
+	if (!factory) {
+		std::memcpy(m_unit->board().ram().data(), state.data(), qv2::kRamSize);
+		edit.assign(state.begin() + long(qv2::kRamSize), state.end());
+	}
+	m_boot = std::thread([this, factory, edit] {
 		auto &u = *m_unit;
 		if (factory)
 			u.reinitialize();
 		else
 			u.powerOn(1.5);
+		const int preset = shownPreset();
+		bool replaced = false;
+		// the unit loads its stored program when it starts: put unstored edits back
+		if (isDump(edit) && !sameProgram(askNow(u, m_cancel), edit)) {
+			sendNow(u, toEditBuffer(edit));
+			replaced = true;
+		}
+		Bytes unused;
+		u.board().takeMidiOut(unused);
 		while (!m_cancel) {
 			const double rate = m_rate.load();
 			u.prepare(rate);
 			std::lock_guard<std::mutex> lock(m_audio);
 			if (rate == m_rate.load()) {
-				m_loaded = shownPreset();
+				m_loaded = replaced ? -1 : preset;
 				publish();
 				m_ready.store(true, std::memory_order_release);
 				break;
@@ -204,13 +251,150 @@ Bytes Engine::ram()
 	return Bytes(r.begin(), r.end());
 }
 
-bool Engine::takeEditedRam(Bytes &out)
+// ---- Exchanges over the unit's MIDI -------------------------------------------------------
+
+Engine::Event Engine::service()
 {
-	if (!m_ready.load(std::memory_order_acquire) || !m_edited.load() || m_sinceEdit.load() < 1.0)
-		return false;
-	m_edited = false;
-	out = ram();
-	return true;
+	if (!m_ready.load(std::memory_order_acquire)) {
+		m_ops.clear();
+		m_opActive = false;
+		return {};
+	}
+	const auto now = std::chrono::steady_clock::now();
+	if (!m_opActive) {
+		if (m_ops.empty() && m_edited.load() && m_sinceEdit.load() > 1.0) {
+			m_edited = false;
+			m_ops.push_back({kAuto, {}});
+		}
+		if (m_ops.empty() || m_linkBegin.load() || m_linkDone.load())
+			return {};
+		m_linkOut = m_ops.front().dump;
+		m_linkIn.clear();
+		m_linkGot = false;
+		m_opActive = true;
+		m_opStart = now;
+		m_linkBegin.store(true, std::memory_order_release);
+		return {};
+	}
+	Event e;
+	const bool late = now - m_opStart > std::chrono::seconds(6); // Live's audio is off
+	if (!m_linkDone.load(std::memory_order_acquire) && !late)
+		return {};
+	Bytes got;
+	if (late && !m_linkDone.load(std::memory_order_acquire)) {
+		std::lock_guard<std::mutex> lock(m_audio);
+		m_link = kLinkFree;
+		m_linkBegin = false;
+		m_linkGot = false;
+	} else if (m_linkGot)
+		got = m_linkIn;
+	m_linkDone = false;
+	const Op op = std::move(m_ops.front());
+	m_ops.pop_front();
+	m_opActive = false;
+	switch (op.kind) {
+	case kAuto:
+		e.kind = Event::kState;
+		e.data = ram();
+		e.data.insert(e.data.end(), got.begin(), got.end());
+		break;
+	case kCapture:
+		e.kind = got.empty() ? Event::kFailed : Event::kCaptured;
+		e.data = got;
+		break;
+	case kLoad:
+		e.kind = got.empty() ? Event::kFailed : sameProgram(got, op.dump) ? Event::kLoaded : Event::kRefused;
+		m_edited = true;
+		m_sinceEdit = 0;
+		break;
+	}
+	return e;
+}
+
+void Engine::finishLink(bool got)
+{
+	m_link = kLinkFree;
+	m_linkGot = got;
+	if (got)
+		m_linkIn = m_reader.message;
+	m_linkDone.store(true, std::memory_order_release);
+}
+
+// Audio thread: takes what the unit sends and moves the exchange on.
+void Engine::stepLink(double seconds)
+{
+	auto &u = *m_unit;
+	auto &b = u.board();
+	m_midiOut.clear();
+	b.takeMidiOut(m_midiOut);
+	m_linkTime += seconds;
+	if (m_linkBegin.load(std::memory_order_acquire)) {
+		m_linkBegin = false;
+		m_linkTime = 0;
+		u.wake();
+		if (m_linkOut.empty()) {
+			m_link = kLinkSettle;
+			m_linkTime = 1;
+		} else {
+			m_select = kIdle;
+			m_loaded = -1; // not a factory preset any more
+			for (uint8_t v : m_linkOut)
+				b.midiIn(v);
+			m_link = kLinkSend;
+		}
+	}
+	switch (m_link) {
+	case kLinkFree:
+		break;
+	case kLinkSend:
+		if (b.midiInQueued() == 0) {
+			m_link = kLinkSettle;
+			m_linkTime = 0;
+		}
+		break;
+	case kLinkSettle:
+		if (m_linkTime > 0.4) {
+			m_reader.message.clear();
+			for (uint8_t v : dumpRequest())
+				b.midiIn(v);
+			m_link = kLinkAsk;
+			m_linkTime = 0;
+		}
+		break;
+	case kLinkAsk:
+		for (uint8_t v : m_midiOut)
+			if (m_reader.push(v)) {
+				finishLink(true);
+				return;
+			}
+		if (m_linkTime > 1.5)
+			finishLink(false);
+		break;
+	}
+}
+
+std::vector<std::string> factoryNames(const Bytes &firmware, const std::atomic<bool> &cancel)
+{
+	qv2::Unit u(firmware);
+	u.reinitialize();
+	std::vector<std::string> names;
+	for (int n = 0; n < 100 && !cancel; ++n) {
+		std::string name;
+		// turning the wheel shows the next program's name without loading it
+		for (int t = 0; t < 20 && name.empty(); ++t) {
+			u.runSilent(0.03);
+			const std::string s = u.board().lcd().text(0);
+			char head[24];
+			std::snprintf(head, sizeof head, "PROG: Preset %02d \"", n);
+			if (s.rfind(head, 0) == 0) {
+				name = s.substr(std::strlen(head), 14);
+				name.erase(name.find_last_not_of(" \"") + 1);
+			}
+		}
+		names.push_back(name);
+		u.board().turnWheel(1);
+	}
+	return names;
 }
 
 // ---- Panel input --------------------------------------------------------------------------
@@ -447,8 +631,7 @@ void Engine::process(const double *inL, const double *inR, double *outL, double 
 		}
 	}
 	m_sinceEdit = m_sinceEdit.load() + n / rate;
-	m_midiOut.clear();
-	u.board().takeMidiOut(m_midiOut); // not used: emptied so that it doesn't grow
+	stepLink(n / rate);
 	publish();
 }
 

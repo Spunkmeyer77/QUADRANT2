@@ -1,6 +1,6 @@
-// The unit's 64 KB battery-backed RAM as a short list of integers, for a pattr in the Live set.
+// The unit's state (its 64 KB battery-backed RAM, then the program being edited) as a short list of integers, for a pattr in the Live set.
 // LZSS over the bytes, then three bytes to an integer (24 bits: exact even if a host passes the
-// numbers through 32-bit floats). List: magic, version, compressed size, checksum, data...
+// numbers through 32-bit floats). List: magic, version, compressed size, checksum, size, data...
 #pragma once
 
 #include <cstddef>
@@ -108,23 +108,23 @@ inline bool lzUnpack(const Bytes &in, size_t size, Bytes &out)
 inline std::vector<long> encodeState(const Bytes &ram)
 {
 	const Bytes z = lzPack(ram);
-	std::vector<long> v = {kStateMagic, kStateVersion, long(z.size()), checksum24(ram)};
+	std::vector<long> v = {kStateMagic, kStateVersion, long(z.size()), checksum24(ram), long(ram.size())};
 	for (size_t i = 0; i < z.size(); i += 3)
 		v.push_back(long(z[i]) | (i + 1 < z.size() ? long(z[i + 1]) << 8 : 0) | (i + 2 < z.size() ? long(z[i + 2]) << 16 : 0));
 	return v;
 }
 
-inline bool decodeState(const std::vector<long> &v, size_t size, Bytes &ram)
+inline bool decodeState(const std::vector<long> &v, Bytes &ram)
 {
-	if (v.size() < 4 || v[0] != kStateMagic || v[1] != kStateVersion || v[2] < 0)
+	if (v.size() < 5 || v[0] != kStateMagic || v[1] != kStateVersion || v[2] < 0 || v[4] < 0 || v[4] > 0x20000)
 		return false;
 	const size_t zn = size_t(v[2]);
-	if (v.size() - 4 != (zn + 2) / 3)
+	if (v.size() - 5 != (zn + 2) / 3)
 		return false;
 	Bytes z(zn);
 	for (size_t i = 0; i < zn; ++i)
-		z[i] = uint8_t((v[4 + i / 3] >> (8 * (i % 3))) & 255);
-	return lzUnpack(z, size, ram) && checksum24(ram) == v[3];
+		z[i] = uint8_t((v[5 + i / 3] >> (8 * (i % 3))) & 255);
+	return lzUnpack(z, size_t(v[4]), ram) && checksum24(ram) == v[3];
 }
 
 } // namespace quad

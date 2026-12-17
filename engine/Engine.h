@@ -2,11 +2,13 @@
 // The main thread loads ROMs, boots and reads the display; one audio thread calls process().
 #pragma once
 
-#include "StateCodec.h"
+#include "Program.h"
 #include "qv2/core/unit.h"
 
 #include <array>
 #include <atomic>
+#include <chrono>
+#include <deque>
 #include <filesystem>
 #include <memory>
 #include <mutex>
@@ -41,6 +43,9 @@ private:
 	std::filesystem::path m_folder;
 };
 
+// The factory presets' names, read off the display of a second, silent unit (a second's work).
+std::vector<std::string> factoryNames(const Bytes &firmware, const std::atomic<bool> &cancel);
+
 struct Display {
 	std::array<uint8_t, 32> text{};
 	std::array<uint8_t, 64> cgram{};
@@ -59,14 +64,24 @@ public:
 	// ---- main thread ----
 	void setRoms(RomSet roms) { m_roms = std::move(roms); }
 	const RomSet &roms() const { return m_roms; }
-	// Starts the unit on a worker thread: from `ram`, or as it left the factory when that is empty.
-	void boot(Bytes ram);
+	// Starts the unit on a worker thread: from `state` (the RAM, then the dump of the program being
+	// edited), or as it left the factory when that is empty.
+	void boot(Bytes state);
 	void waitForBoot();
 	State state() const { return !m_roms.complete() ? kNoRom : m_ready.load(std::memory_order_acquire) ? kReady : kBooting; }
 	void prepare(double rate);
 	Display display() const;
-	// The memory, once the user has changed something and then left the unit alone for a moment.
-	bool takeEditedRam(Bytes &ram);
+
+	// Exchanges with the unit over its MIDI, one at a time; service() moves them on and is called
+	// often. capture() asks for the program being edited; loadDump() puts one there and reads it back.
+	// After an edit, and a moment without one, the state for the Live set comes by itself.
+	struct Event {
+		enum Kind { kNone, kState, kCaptured, kLoaded, kRefused, kFailed } kind = kNone;
+		Bytes data; // kState: for boot(); kCaptured: the dump
+	};
+	void capture() { m_ops.push_back({kCapture, {}}); }
+	void loadDump(Bytes dump) { m_ops.push_back({kLoad, toEditBuffer(std::move(dump))}); }
+	Event service();
 	// A copy of the memory now (the audio thread's block is over in microseconds).
 	Bytes ram();
 
@@ -90,7 +105,16 @@ private:
 	};
 	enum SelectStep { kIdle, kGoProgram, kSettle, kCheck };
 
+	enum OpKind { kAuto, kCapture, kLoad };
+	struct Op {
+		OpKind kind;
+		Bytes dump;
+	};
+	enum LinkStep { kLinkFree, kLinkSend, kLinkSettle, kLinkAsk };
+
 	void stopBoot();
+	void stepLink(double seconds);
+	void finishLink(bool got);
 	void queue(Input in);
 	void takeInputs();
 	void stepPanel(double seconds);
@@ -118,6 +142,17 @@ private:
 	double m_selectTime = 0, m_selectAge = 0;
 	std::vector<float> m_fIn[2], m_fOut[2];
 	std::vector<uint8_t> m_midiOut;
+	LinkStep m_link = kLinkFree;
+	double m_linkTime = 0;
+	DumpReader m_reader;
+
+	// the exchange under way: begun by the main thread, done by the audio thread
+	std::deque<Op> m_ops;
+	bool m_opActive = false;
+	std::chrono::steady_clock::time_point m_opStart;
+	std::atomic<bool> m_linkBegin{false}, m_linkDone{false};
+	bool m_linkGot = false;
+	Bytes m_linkOut, m_linkIn; // owned by the audio thread from m_linkBegin to m_linkDone
 
 	std::atomic<int> m_loaded{-1};
 	std::atomic<bool> m_edited{false};

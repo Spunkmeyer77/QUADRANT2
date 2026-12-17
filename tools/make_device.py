@@ -52,6 +52,17 @@ class Patch:
 p = Patch()
 params = {}
 
+
+def field(patch, ui, x, y, scale):
+    """The library's search and name field: a textedit that the panel script shows, places and fills."""
+    f = patch.box("textedit", (x, y, 120 * scale, 13 * scale), (174 * scale, 28.5 * scale, 120 * scale, 13 * scale),
+                  numinlets=1, numoutlets=4, outlettype=["", "int", "", ""], varname="q2field", hidden=1, keymode=1,
+                  outputmode=1, lines=1, wordwrap=0, border=0, rounded=0.0, fontsize=7.5 * scale, fontname="Arial",
+                  bgcolor=[0.106, 0.118, 0.137, 1.0], textcolor=[0.93, 0.95, 0.96, 1.0], parameter_enable=0)
+    pre = patch.obj("prepend field", x, y + 40)
+    patch.wire(f, 0, pre, 0)
+    patch.wire(pre, 0, ui, 0)
+
 CLEAR = [0.0, 0.0, 0.0, 0.0]
 NO_DIAL = dict({k: CLEAR for k in ("dialcolor", "activedialcolor", "needlecolor", "activeneedlecolor", "panelcolor",
                                    "focusbordercolor", "textcolor", "tricolor")}, showname=0, shownumber=0)
@@ -91,19 +102,21 @@ panel = p.box("jsui", (800, 40, W, H), (0, 0, W, H), filename="quadrant2_panel.j
               outlettype=["", ""], border=0, parameter_enable=0, background=1)
 p.wire(panel, 0, eng, 0)
 p.wire(eng, 2, panel, 0)
+field(p, panel, 800, 340, 1)
 
 # ---- The big window -------------------------------------------------------------------------
 
 q = Patch()
 qin = q.box("inlet", (40, 20, 30, 30), numinlets=0, numoutlets=1, outlettype=[""], index=1, comment="")
 qui = q.box("jsui", (40, 80, W * 2, H * 2), (0, 0, W * 2, H * 2), filename="quadrant2_panel.js", jsarguments=["big"],
-            numinlets=1, numoutlets=2, outlettype=["", ""], border=0, parameter_enable=0)
+            numinlets=1, numoutlets=2, outlettype=["", ""], border=0, parameter_enable=0, background=1)
 qo0 = q.box("outlet", (40, 460, 30, 30), numinlets=1, numoutlets=0, index=1, comment="")
 qo1 = q.box("outlet", (120, 460, 30, 30), numinlets=1, numoutlets=0, index=2, comment="")
 load = q.obj("loadbang", 300, 20, 1, 1, ["bang"])
 flags = q.msg("window flags grow, window flags close, window exec", 300, 50, 300)
 this = q.obj("thispatcher", 620, 50, 1, 2)
 q.wire(qin, 0, qui, 0)
+field(q, qui, 300, 360, 2)
 q.wire(qui, 0, qo0, 0)
 q.wire(qui, 1, qo1, 0)
 q.wire(load, 0, flags, 0)
@@ -152,7 +165,7 @@ p.wire(start, 0, eng, 0)
 
 controls = []
 for k, (name, m, cx, cy, r, init) in enumerate([("Input L", "inputl", 30, 54, 18, 3.33), ("Input R", "inputr", 76, 54, 18, 3.33),
-                                                ("Output", "output", 647, 98, 22, 5.45)]):
+                                                ("Output", "output", 647, 106, 20, 5.45)]):
     i = live("live.dial", (40 + k * 60, 140, 36, 36), (cx - r, cy - r, 2 * r, 2 * r), name, name, 0, 2, ["", "float"],
              dict(NO_DIAL), parameter_mmin=0.0, parameter_mmax=10.0, parameter_initial_enable=1, parameter_initial=[init],
              parameter_unitstyle=1)
@@ -216,10 +229,17 @@ for n, (name, message, pres) in enumerate(buttons):
     p.wire(b, 0, m, 0)
     p.wire(m, 0, eng, 0)
 
+for k, (name, d, x) in enumerate([("Previous Preset", -1, 602), ("Next Preset", 1, 674)]):
+    b = live("live.text", (1200, 220 + k * 60, 46, 20), (x, 57, 18, 16), name, name.replace(" Preset", ""), 2, 2, ["", ""],
+             dict(NO_BUTTON, mode=0, text="", texton=""), parameter_enum=["off", "on"])
+    m = p.msg(f"step {d}", 1200, 245 + k * 60)
+    p.wire(b, 0, m, 0)
+    p.wire(m, 0, panel, 0)
+
 # ---- Push: what its eight encoders show -------------------------------------------------------
 
-banks = {"0": {"index": 0, "name": "Main", "parameters": ["Program", "Input L", "Input R", "Output", "Value Down", "Value Up", "Enter", "Key Program"]},
-         "1": {"index": 1, "name": "Edit", "parameters": ["Key Block Left", "Key Block Right", "Key Page Left", "Key Page Right", "Key Type", "Key Param", "Key Mix", "Key Bypass"]}}
+banks = {"0": {"index": 0, "name": "Main", "parameters": ["Program", "Input L", "Input R", "Output", "Previous Preset", "Next Preset", "Key Bypass", "Key Program"]},
+         "1": {"index": 1, "name": "Edit", "parameters": ["Value Down", "Value Up", "Enter", "Key Block Left", "Key Block Right", "Key Page Left", "Key Page Right", "Key Param"]}}
 
 patcher = {"patcher": p.patcher((100, 100, 1500, 750), W, openrect=[0.0, 0.0, 0.0, float(H)],
                                 description="QUADRANT2 multi-effects. Transistor Labs.",

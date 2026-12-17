@@ -30,7 +30,8 @@ Tests, on any platform: `cmake -S . -B build-tests -DQUAD_TESTS=ON && cmake --bu
 
 | Path | What |
 |---|---|
-| `engine/` | ROM files, start-up, panel input, program selection, saved state (plain C++) |
+| `engine/` | ROM files, start-up, panel input, program selection, saved state, preset library (plain C++) |
+| `tools/` | Generators for the device, the logo and the PDFs; panel preview |
 | `source/quadrant2~/` | The Max external |
 | `device/` | The panel script and the generated `.amxd` |
 | `third_party/lemus/` | The emulation, unmodified |

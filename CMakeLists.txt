@@ -10,7 +10,7 @@ option(QUAD_TESTS "Build the engine tests instead of the Max external" OFF)
 file(STRINGS VERSION QUAD_VERSION)
 
 set(QV2 "${CMAKE_CURRENT_SOURCE_DIR}/third_party/lemus/qv2/core")
-set(QUAD_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/engine/Engine.cpp"
+set(QUAD_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/engine/Engine.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/engine/Library.cpp"
 	"${QV2}/i8031.cpp" "${QV2}/board.cpp" "${QV2}/dsp1.cpp" "${QV2}/unit.cpp")
 set(QUAD_INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/engine" "${CMAKE_CURRENT_SOURCE_DIR}/third_party/lemus")
 
