@@ -217,11 +217,8 @@ static void poll(t_quad *x)
 	if (ev.kind == Event::kState) {
 		*x->ram = ev.data;
 		const auto v = quad::encodeState(ev.data);
-		std::vector<t_atom> av(v.size() + 1);
-		atom_setsym(&av[0], gensym("ram"));
-		for (size_t i = 0; i < v.size(); ++i)
-			atom_setlong(&av[i + 1], v[i]);
-		outlet_anything(x->outStore, gensym("set"), short(av.size()), av.data());
+		// the pattr keeps any message whole and gives it back at once: doRam knows its own
+		sendLongs(x->outStore, "ram", v);
 	} else if (ev.kind == Event::kCaptured) {
 		*x->captured = ev.data;
 		t_atom a;
@@ -293,12 +290,17 @@ static void doFactory(t_quad *x, t_symbol *, short, t_atom *)
 	x->pendingProgram = -1;
 	boot(x);
 	note(x, "FACTORY RESET");
-	t_atom a;
-	atom_setsym(&a, gensym("none")); // the stored memory goes too
-	outlet_anything(x->outStore, gensym("set"), 1, &a);
+	outlet_anything(x->outStore, gensym("none"), 0, nullptr); // the stored memory goes too
 }
 static void m_factory(t_quad *x) { defer_low(x, (method)doFactory, nullptr, 0, nullptr); }
 static void m_none(t_quad *) {} // what the pattr gives back after a factory reset
+static void m_int(t_quad *, t_atom_long) {} // the pattr of a new device, with nothing in it yet
+// Sets saved with 0.1.0 and 0.1.1 hold "set ram ...": the memory is whole behind the word.
+static void m_set(t_quad *x, t_symbol *, long argc, t_atom *argv)
+{
+	if (argc > 1 && atom_getsym(argv) == gensym("ram"))
+		m_ram(x, gensym("ram"), argc - 1, argv + 1);
+}
 
 // The user's choice of a file, or an empty path.
 static std::filesystem::path askFile(t_quad *x, const char *prompt)
@@ -566,6 +568,8 @@ void ext_main(void *)
 	class_addmethod(c, (method)m_refresh, "refresh", 0);
 	class_addmethod(c, (method)m_ram, "ram", A_GIMME, 0);
 	class_addmethod(c, (method)m_none, "none", 0);
+	class_addmethod(c, (method)m_int, "int", A_LONG, 0);
+	class_addmethod(c, (method)m_set, "set", A_GIMME, 0);
 	class_addmethod(c, (method)m_factory, "factory", 0);
 	class_addmethod(c, (method)m_loadrom, "loadrom", 0);
 	class_addmethod(c, (method)m_key, "key", A_LONG, 0);
