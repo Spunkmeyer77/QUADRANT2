@@ -3,7 +3,7 @@
 A Max for Live multi-effects device by **Transistor Labs**: an emulation of the Alesis
 QuadraVerb 2 running its own firmware. Free. Not affiliated with or endorsed by Alesis.
 
-[ticcoross.gumroad.com](https://ticcoross.gumroad.com/) · ticcoross@gmail.com
+
 
 ## ROMs
 
